@@ -301,9 +301,43 @@ class VoiceSession(Base):
     last_detected_language: Mapped[str | None] = mapped_column(String(24), nullable=True)
     turn_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    context_state: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     last_activity_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, onupdate=utc_now
     )
 
     user: Mapped[User] = relationship(back_populates="voice_sessions")
+    turns: Mapped[list[VoiceTurn]] = relationship(
+        back_populates="session", cascade="all, delete-orphan"
+    )
+
+
+class VoiceTurn(Base):
+    __tablename__ = "voice_turns"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    session_id: Mapped[int] = mapped_column(
+        ForeignKey("voice_sessions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_utterance: Mapped[str] = mapped_column(Text, nullable=False)
+    normalized_utterance: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    detected_language: Mapped[str] = mapped_column(String(24), default="en-IN", nullable=False)
+    code_switched: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    assistant_reply: Mapped[str] = mapped_column(Text, nullable=False)
+    intent: Mapped[str] = mapped_column(String(64), default="general", nullable=False)
+    resolved_context: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    actions_executed: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    llm_provider: Mapped[str] = mapped_column(String(64), default="fallback", nullable=False)
+    tts_provider: Mapped[str] = mapped_column(String(64), default="none", nullable=False)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )
+
+    session: Mapped[VoiceSession] = relationship(back_populates="turns")

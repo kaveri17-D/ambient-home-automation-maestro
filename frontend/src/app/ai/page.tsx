@@ -37,7 +37,7 @@ export default function AIPage() {
 
   return (
     <div className="space-y-6">
-      <ZivaSpeechPanel />
+      <ZivaSpeechPanel onActionExecuted={() => void refreshAll()} />
 
       <VoiceCommandBar
         onExecuted={() => {

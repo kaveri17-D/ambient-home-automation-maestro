@@ -1,0 +1,137 @@
+"""Provider-agnostic Text-to-Speech (TTS) adapters for Ziva."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import io
+import logging
+import shutil
+import tempfile
+import wave
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from pathlib import Path
+
+import httpx
+
+from app.core.config import get_settings
+
+logger = logging.getLogger("ziva.tts")
+
+
+@dataclass(slots=True)
+class TTSResult:
+    audio_base64: str | None
+    mime_type: str
+    provider: str
+    duration_seconds: float
+
+
+class BaseTTSAdapter(ABC):
+    """Replaceable TTS interface (Maya 2 Native / Indic-Speak / espeak-ng / none)."""
+
+    @abstractmethod
+    async def synthesize(self, text: str, *, language: str = "en-IN") -> TTSResult:
+        """Synthesize spoken audio for `text` in `language`."""
+
+
+class HTTPTTSAdapter(BaseTTSAdapter):
+    """Calls a dedicated GPU TTS service (e.g. Maya 2 Native / Indic-Speak)."""
+
+    def __init__(self, endpoint: str, bearer_token: str = "") -> None:
+        self.endpoint = endpoint
+        self.bearer_token = bearer_token
+
+    async def synthesize(self, text: str, *, language: str = "en-IN") -> TTSResult:
+        headers = {"Authorization": f"Bearer {self.bearer_token}"} if self.bearer_token else {}
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.post(
+                    self.endpoint,
+                    headers=headers,
+                    json={"text": text, "language": language},
+                )
+                resp.raise_for_status()
+                raw = resp.content
+                return TTSResult(
+                    audio_base64=base64.b64encode(raw).decode("ascii"),
+                    mime_type=resp.headers.get("content-type", "audio/wav"),
+                    provider="http_tts",
+                    duration_seconds=0.0,
+                )
+        except Exception as exc:
+            logger.warning("Remote TTS unavailable (%s); falling back to local.", exc)
+            return await EspeakLocalTTSAdapter().synthesize(text, language=language)
+
+
+class EspeakLocalTTSAdapter(BaseTTSAdapter):
+    """Lightweight offline TTS fallback using installed espeak-ng binary."""
+
+    VOICE_MAP = {
+        "hi-IN": "hi",
+        "hi-en": "hi",
+        "mr-IN": "mr",
+        "mr-en": "mr",
+        "en-IN": "en-gb",
+    }
+
+    async def synthesize(self, text: str, *, language: str = "en-IN") -> TTSResult:
+        if not shutil.which("espeak-ng"):
+            return TTSResult(audio_base64=None, mime_type="audio/wav", provider="none", duration_seconds=0.0)
+
+        voice = self.VOICE_MAP.get(language, "en-gb")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_path = Path(tmpdir) / "tts.wav"
+            proc = await asyncio.create_subprocess_exec(
+                "espeak-ng",
+                "-v",
+                voice,
+                "-w",
+                str(out_path),
+                text,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            await proc.communicate()
+            if proc.returncode != 0 or not out_path.exists():
+                return TTSResult(
+                    audio_base64=None, mime_type="audio/wav", provider="none", duration_seconds=0.0
+                )
+            raw = out_path.read_bytes()
+
+        duration = 0.0
+        try:
+            with wave.open(io.BytesIO(raw), "rb") as wf:
+                duration = round(wf.getnframes() / float(wf.getframerate()), 3)
+        except wave.Error:
+            pass
+
+        return TTSResult(
+            audio_base64=base64.b64encode(raw).decode("ascii"),
+            mime_type="audio/wav",
+            provider="espeak-ng",
+            duration_seconds=duration,
+        )
+
+
+class TextOnlyFallbackTTSAdapter(BaseTTSAdapter):
+    async def synthesize(self, text: str, *, language: str = "en-IN") -> TTSResult:
+        return TTSResult(audio_base64=None, mime_type="audio/wav", provider="none", duration_seconds=0.0)
+
+
+def get_tts_adapter() -> BaseTTSAdapter:
+    settings = get_settings()
+    mode = settings.VOICE_TTS_PROVIDER
+    if mode == "none":
+        return TextOnlyFallbackTTSAdapter()
+    if mode == "http" and settings.VOICE_TTS_ENDPOINT.strip():
+        return HTTPTTSAdapter(settings.VOICE_TTS_ENDPOINT.strip(), settings.HF_TOKEN.strip())
+    if mode == "espeak":
+        return EspeakLocalTTSAdapter()
+    # auto
+    if settings.VOICE_TTS_ENDPOINT.strip():
+        return HTTPTTSAdapter(settings.VOICE_TTS_ENDPOINT.strip(), settings.HF_TOKEN.strip())
+    if shutil.which("espeak-ng"):
+        return EspeakLocalTTSAdapter()
+    return TextOnlyFallbackTTSAdapter()

@@ -77,13 +77,21 @@ class Settings(BaseSettings):
     SIMULATOR_ENABLED_ON_STARTUP: bool = True
     SIMULATOR_TICK_SECONDS: float = 4.0
 
-    # Ziva Voice Subsystem (Stage 1 Speech Infrastructure)
+    # Ziva Voice Subsystem (Stage 1 & Stage 3 Multilingual Conversation)
     VOICE_ENABLED: bool = True
     VOICE_WAKE_PHRASE: str = "Hey Ziva"
     VOICE_MODE: Literal["hybrid", "local", "cloud"] = "hybrid"
-    VOICE_ASR_PROVIDER: Literal["fallback", "indic_conformer_http", "whisper_http"] = "fallback"
+    VOICE_ASR_PROVIDER: Literal[
+        "fallback", "indic_conformer_http", "whisper_http", "huggingface_router"
+    ] = "fallback"
     VOICE_ASR_ENDPOINT: str = ""
     VOICE_ASR_TIMEOUT_SECONDS: float = 12.0
+    VOICE_LLM_PROVIDER: Literal["auto", "gemini", "huggingface_http", "endpoint", "fallback"] = "auto"
+    VOICE_LLM_ENDPOINT: str = ""
+    VOICE_LLM_MODEL: str = "Qwen/Qwen3-4B-Instruct-2507"
+    VOICE_TTS_PROVIDER: Literal["auto", "http", "espeak", "none"] = "auto"
+    VOICE_TTS_ENDPOINT: str = ""
+    HF_TOKEN: str = ""
     VOICE_VAD_PROVIDER: Literal["energy", "silero"] = "energy"
     VOICE_VAD_ENERGY_THRESHOLD: float = 0.015
     VOICE_STORE_AUDIO_DEFAULT: bool = False

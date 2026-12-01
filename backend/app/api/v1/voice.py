@@ -2,24 +2,32 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.models import User, VoicePreference, VoiceSession
+from app.models import User, VoicePreference, VoiceSession, VoiceTurn
 from app.schemas import (
+    VoiceChatRequest,
+    VoiceChatResponse,
     VoiceLanguageEntry,
     VoicePreferenceRead,
     VoicePreferenceUpdate,
     VoiceSessionCreate,
     VoiceSessionRead,
+    VoiceSpeakRequest,
+    VoiceSpeakResponse,
     VoiceTranscribeRequest,
     VoiceTranscribeResponse,
+    VoiceTurnRead,
 )
 from app.voice.audio_capture.processor import AudioValidationError
+from app.voice.conversation.memory import process_voice_chat_turn
 from app.voice.language_detection.detector import LANGUAGE_REGISTRY
+from app.voice.text_to_speech.tts_adapter import get_tts_adapter
 from app.voice.voice_session import (
     create_or_resume_session,
     get_or_create_preferences,
@@ -134,3 +142,72 @@ async def transcribe_audio_file(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         ) from exc
+
+
+@router.post("/chat", response_model=VoiceChatResponse)
+async def voice_chat_turn(
+    payload: VoiceChatRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    _ensure_voice_enabled()
+    try:
+        return await process_voice_chat_turn(
+            db,
+            user_id=current_user.id,
+            session_uuid=payload.session_uuid,
+            text=payload.text,
+            audio_base64=payload.audio_base64,
+            audio_format=payload.audio_format,
+            sample_rate=payload.sample_rate,
+            channels=payload.channels,
+            language_hint=payload.language_hint,
+            include_tts=payload.include_tts,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except (AudioValidationError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+
+
+@router.get("/sessions/{session_uuid}/turns", response_model=list[VoiceTurnRead])
+def list_voice_session_turns(
+    session_uuid: str,
+    limit: int = Query(default=30, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[VoiceTurn]:
+    session = db.scalar(
+        select(VoiceSession).where(
+            VoiceSession.session_uuid == session_uuid,
+            VoiceSession.user_id == current_user.id,
+        )
+    )
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Voice session not found.")
+    return list(
+        db.scalars(
+            select(VoiceTurn)
+            .where(VoiceTurn.session_id == session.id, VoiceTurn.user_id == current_user.id)
+            .order_by(VoiceTurn.id.asc())
+            .limit(limit)
+        )
+    )
+
+
+@router.post("/speak", response_model=VoiceSpeakResponse)
+async def synthesize_voice_speech(
+    payload: VoiceSpeakRequest,
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    _ensure_voice_enabled()
+    res = await get_tts_adapter().synthesize(payload.text.strip(), language=payload.language)
+    return {
+        "provider": res.provider,
+        "language": payload.language,
+        "mime_type": res.mime_type,
+        "duration_seconds": res.duration_seconds,
+        "audio_base64": res.audio_base64,
+    }

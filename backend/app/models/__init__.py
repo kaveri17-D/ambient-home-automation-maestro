@@ -13,6 +13,7 @@ from app.models.domain import (
     User,
     VoicePreference,
     VoiceSession,
+    VoiceTurn,
 )
 
 __all__ = [
@@ -28,4 +29,5 @@ __all__ = [
     "User",
     "VoicePreference",
     "VoiceSession",
+    "VoiceTurn",
 ]

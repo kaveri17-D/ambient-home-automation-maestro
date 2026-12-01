@@ -21,6 +21,7 @@ from app.iot.mqtt_bridge import mqtt_bridge
 from app.iot.simulator import iot_simulator
 from app.models import User
 from app.voice.audio_capture.processor import AudioValidationError
+from app.voice.conversation.memory import process_voice_chat_turn
 from app.voice.voice_session import (
     create_or_resume_session,
     transcribe_speech_pipeline,
@@ -226,6 +227,27 @@ async def voice_websocket(
                         language_hint=msg.get("language_hint"),
                     )
                     await voice_ws_manager.send_to_user(user.id, "final_transcript", res)
+                except (AudioValidationError, ValueError, PermissionError) as exc:
+                    await voice_ws_manager.send_to_user(user.id, "voice_error", {"detail": str(exc)})
+            elif msg_type == "chat_utterance":
+                try:
+                    chat_res = await process_voice_chat_turn(
+                        db,
+                        user_id=user.id,
+                        session_uuid=str(msg.get("session_uuid") or session.session_uuid),
+                        text=msg.get("text"),
+                        audio_base64=msg.get("audio_base64"),
+                        audio_format=str(msg.get("audio_format", "wav")),
+                        sample_rate=int(msg.get("sample_rate", 16000)),
+                        channels=int(msg.get("channels", 1)),
+                        language_hint=msg.get("language_hint"),
+                        include_tts=bool(msg.get("include_tts", True)),
+                    )
+                    chat_payload = {
+                        **chat_res,
+                        "created_at": chat_res["created_at"].isoformat(),
+                    }
+                    await voice_ws_manager.send_to_user(user.id, "voice_reply", chat_payload)
                 except (AudioValidationError, ValueError, PermissionError) as exc:
                     await voice_ws_manager.send_to_user(user.id, "voice_error", {"detail": str(exc)})
             elif msg_type == "audio_chunk":

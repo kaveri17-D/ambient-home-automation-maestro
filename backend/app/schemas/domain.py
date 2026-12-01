@@ -433,3 +433,68 @@ class VoiceLanguageEntry(BaseModel):
     asr_support: str
     code_switching_with_en: bool
 
+
+class VoiceChatRequest(BaseModel):
+    session_uuid: str | None = None
+    text: str | None = Field(default=None, max_length=1000)
+    audio_base64: str | None = None
+    audio_format: Literal["wav", "pcm16", "webm"] = "wav"
+    sample_rate: int = Field(default=16000, ge=8000, le=48000)
+    channels: int = Field(default=1, ge=1, le=2)
+    language_hint: VoiceLanguageCode | None = None
+    include_tts: bool = True
+
+
+class VoiceChatResponse(BaseModel):
+    session_uuid: str
+    turn_id: int
+    user_utterance: str
+    normalized_utterance: str
+    detected_language: str
+    response_language: str
+    code_switched: bool
+    wake_word_detected: bool
+    intent: str
+    resolved_context: dict[str, Any]
+    actions_executed: list[dict[str, Any]]
+    assistant_reply: str
+    llm_provider: str
+    used_remote_llm: bool
+    tts_provider: str
+    tts_audio_base64: str | None = None
+    tts_mime_type: str | None = None
+    audio_retained: bool = False
+    latency_ms: int
+    created_at: datetime
+
+
+class VoiceTurnRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_utterance: str
+    normalized_utterance: str
+    detected_language: str
+    code_switched: bool
+    assistant_reply: str
+    intent: str
+    resolved_context: dict[str, Any]
+    actions_executed: list[dict[str, Any]]
+    llm_provider: str
+    tts_provider: str
+    latency_ms: int
+    created_at: datetime
+
+
+class VoiceSpeakRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    language: str = Field(default="en-IN", max_length=24)
+
+
+class VoiceSpeakResponse(BaseModel):
+    provider: str
+    language: str
+    mime_type: str
+    duration_seconds: float
+    audio_base64: str | None = None
+

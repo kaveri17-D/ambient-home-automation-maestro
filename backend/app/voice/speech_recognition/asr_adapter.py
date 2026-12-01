@@ -38,12 +38,19 @@ class BaseASRAdapter(ABC):
 
 
 class HTTPInferenceASRAdapter(BaseASRAdapter):
-    """Delegates audio transcription to an external GPU ASR inference service."""
+    """Delegates audio transcription to an external GPU ASR or Hugging Face Router service."""
 
-    def __init__(self, provider: str, endpoint: str, timeout_seconds: float = 12.0) -> None:
+    def __init__(
+        self,
+        provider: str,
+        endpoint: str,
+        timeout_seconds: float = 12.0,
+        bearer_token: str = "",
+    ) -> None:
         self.provider = provider
         self.endpoint = endpoint
         self.timeout_seconds = timeout_seconds
+        self.bearer_token = bearer_token
 
     async def transcribe(
         self,
@@ -56,11 +63,25 @@ class HTTPInferenceASRAdapter(BaseASRAdapter):
             return await LocalFallbackASRAdapter().transcribe(
                 frame, language_hint=language_hint, text_hint=text_hint
             )
+        headers = {"Authorization": f"Bearer {self.bearer_token}"} if self.bearer_token else {}
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                files = {"audio": (f"audio.{frame.audio_format}", frame.raw_bytes, "application/octet-stream")}
-                data = {"language": language_hint or "auto", "sample_rate": str(frame.sample_rate)}
-                resp = await client.post(self.endpoint, files=files, data=data)
+                if self.provider == "huggingface_router":
+                    resp = await client.post(
+                        self.endpoint,
+                        headers={**headers, "Content-Type": "audio/wav"},
+                        content=frame.raw_bytes,
+                    )
+                else:
+                    files = {
+                        "audio": (
+                            f"audio.{frame.audio_format}",
+                            frame.raw_bytes,
+                            "application/octet-stream",
+                        )
+                    }
+                    data = {"language": language_hint or "auto", "sample_rate": str(frame.sample_rate)}
+                    resp = await client.post(self.endpoint, headers=headers, files=files, data=data)
                 resp.raise_for_status()
                 body = resp.json()
                 return ASRResult(
@@ -106,6 +127,17 @@ class LocalFallbackASRAdapter(BaseASRAdapter):
 
 def get_asr_adapter() -> BaseASRAdapter:
     settings = get_settings()
+    if settings.VOICE_ASR_PROVIDER == "huggingface_router" and settings.HF_TOKEN.strip():
+        endpoint = (
+            settings.VOICE_ASR_ENDPOINT.strip()
+            or "https://router.huggingface.co/hf-inference/models/ai4bharat/indic-conformer-600m-multilingual"
+        )
+        return HTTPInferenceASRAdapter(
+            provider="huggingface_router",
+            endpoint=endpoint,
+            timeout_seconds=settings.VOICE_ASR_TIMEOUT_SECONDS,
+            bearer_token=settings.HF_TOKEN.strip(),
+        )
     if settings.VOICE_ASR_PROVIDER in {"indic_conformer_http", "whisper_http"} and settings.VOICE_ASR_ENDPOINT:
         return HTTPInferenceASRAdapter(
             provider=settings.VOICE_ASR_PROVIDER,

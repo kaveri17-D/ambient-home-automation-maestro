@@ -1,14 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Languages, Mic, Radio, Shield, Square } from "lucide-react";
+import { Languages, MessageSquare, Mic, Radio, RotateCcw, Shield, Square, Volume2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api, getStoredToken, VOICE_WS_URL } from "@/lib/api";
-import type { VoiceLanguageEntry, VoicePreference, VoiceTranscribeResult } from "@/types/ambient";
+import type { VoiceChatResult, VoiceLanguageEntry, VoicePreference } from "@/types/ambient";
 
 function encodeWavFromFloat32(samples: Float32Array, sampleRate: number): string {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -40,19 +40,23 @@ function encodeWavFromFloat32(samples: Float32Array, sampleRate: number): string
   return btoa(binary);
 }
 
-export function ZivaSpeechPanel() {
+export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () => void }) {
   const [prefs, setPrefs] = useState<VoicePreference | null>(null);
   const [languages, setLanguages] = useState<VoiceLanguageEntry[]>([]);
   const [wsOpen, setWsOpen] = useState(false);
+  const [sessionUuid, setSessionUuid] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
+  const [sending, setSending] = useState(false);
   const [sampleInput, setSampleInput] = useState("");
-  const [result, setResult] = useState<VoiceTranscribeResult | null>(null);
+  const [turns, setTurns] = useState<VoiceChatResult[]>([]);
   const [err, setErr] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Float32Array[]>([]);
+  const onActionRef = useRef(onActionExecuted);
+  onActionRef.current = onActionExecuted;
 
   useEffect(() => {
     Promise.all([api.getVoicePreferences(), api.getVoiceLanguages()])
@@ -74,11 +78,21 @@ export function ZivaSpeechPanel() {
     ws.onmessage = (evt) => {
       try {
         const msg = JSON.parse(evt.data) as { type: string; data: unknown };
-        if (msg.type === "final_transcript") {
-          setResult(msg.data as VoiceTranscribeResult);
+        if (msg.type === "voice_session_ready") {
+          const sid = (msg.data as { session_uuid?: string })?.session_uuid;
+          if (sid) setSessionUuid((prev) => prev || sid);
+        } else if (msg.type === "voice_reply") {
+          const reply = msg.data as VoiceChatResult;
+          setSessionUuid(reply.session_uuid);
+          setTurns((prev) => [...prev, reply]);
+          setSending(false);
           setErr(null);
+          if (reply.actions_executed.length > 0) {
+            onActionRef.current?.();
+          }
         } else if (msg.type === "voice_error") {
           setErr(String((msg.data as { detail?: string })?.detail || "Voice error"));
+          setSending(false);
         }
       } catch {
         // ignore
@@ -86,6 +100,15 @@ export function ZivaSpeechPanel() {
     };
     return () => ws.close();
   }, []);
+
+  const playTtsAudio = (b64: string, mime = "audio/wav") => {
+    try {
+      const audio = new Audio(`data:${mime};base64,${b64}`);
+      void audio.play();
+    } catch {
+      // ignore playback restrictions in headless/muted environments
+    }
+  };
 
   const updatePref = async (patch: Partial<VoicePreference>) => {
     try {
@@ -100,24 +123,38 @@ export function ZivaSpeechPanel() {
     const trimmed = text.trim();
     if (!trimmed) return;
     setErr(null);
+    setSending(true);
+    setSampleInput("");
+
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(
         JSON.stringify({
-          type: "text_utterance",
+          type: "chat_utterance",
+          session_uuid: sessionUuid,
           text: trimmed,
           language_hint: prefs?.preferred_language || "auto",
+          include_tts: true,
         })
       );
       return;
     }
+
     try {
-      const res = await api.transcribeVoice({
-        text_hint: trimmed,
+      const res = await api.chatVoice({
+        session_uuid: sessionUuid,
+        text: trimmed,
         language_hint: prefs?.preferred_language || "auto",
+        include_tts: true,
       });
-      setResult(res);
+      setSessionUuid(res.session_uuid);
+      setTurns((prev) => [...prev, res]);
+      if (res.actions_executed.length > 0) {
+        onActionRef.current?.();
+      }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Transcription failed");
+      setErr(e instanceof Error ? e.message : "Conversation turn failed");
+    } finally {
+      setSending(false);
     }
   };
 
@@ -156,26 +193,38 @@ export function ZivaSpeechPanel() {
       offset += c.length;
     }
     const wavB64 = encodeWavFromFloat32(merged, sampleRate);
+    setSending(true);
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(
         JSON.stringify({
-          type: "audio_chunk",
+          type: "chat_utterance",
+          session_uuid: sessionUuid,
           audio_base64: wavB64,
           audio_format: "wav",
           sample_rate: sampleRate,
           channels: 1,
-          is_final: true,
           language_hint: prefs?.preferred_language || "auto",
+          include_tts: true,
         })
       );
     } else {
-      const res = await api.transcribeVoice({
-        audio_base64: wavB64,
-        audio_format: "wav",
-        sample_rate: sampleRate,
-        language_hint: prefs?.preferred_language || "auto",
-      });
-      setResult(res);
+      try {
+        const res = await api.chatVoice({
+          session_uuid: sessionUuid,
+          audio_base64: wavB64,
+          audio_format: "wav",
+          sample_rate: sampleRate,
+          language_hint: prefs?.preferred_language || "auto",
+          include_tts: true,
+        });
+        setSessionUuid(res.session_uuid);
+        setTurns((prev) => [...prev, res]);
+        if (res.actions_executed.length > 0) {
+          onActionRef.current?.();
+        }
+      } finally {
+        setSending(false);
+      }
     }
   };
 
@@ -185,10 +234,10 @@ export function ZivaSpeechPanel() {
         <div>
           <CardTitle className="flex items-center gap-2">
             <Radio className="h-4 w-4 text-primary" />
-            Ziva Multilingual Speech Infrastructure (Stage 1)
+            Ziva Multilingual Voice & Conversation (Stage 3)
           </CardTitle>
           <CardDescription>
-            Authenticated `/ws/voice` stream, VAD, ASR adapter, and Hindi/Marathi/Hinglish normalization
+            Multi-turn English, Hindi, Marathi & code-switched dialogue with pronoun/room memory
           </CardDescription>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -199,6 +248,20 @@ export function ZivaSpeechPanel() {
             <Shield className="h-3 w-3" />
             Zero Audio Stored
           </Badge>
+          {turns.length > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setTurns([]);
+                setSessionUuid(null);
+              }}
+              title="Reset conversation context"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              New Session
+            </Button>
+          )}
         </div>
       </CardHeader>
 
@@ -212,7 +275,7 @@ export function ZivaSpeechPanel() {
                 onChange={(e) => void updatePref({ preferred_language: e.target.value })}
                 className="flex h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs"
               >
-                <option value="auto">Auto Detect (hi / mr / en / code-mix)</option>
+                <option value="auto">Auto Detect (Mirror User)</option>
                 <option value="hi-IN">Hindi (हिन्दी)</option>
                 <option value="mr-IN">Marathi (मराठी)</option>
                 <option value="en-IN">English (India)</option>
@@ -260,27 +323,28 @@ export function ZivaSpeechPanel() {
           <Input
             value={sampleInput}
             onChange={(e) => setSampleInput(e.target.value)}
-            placeholder='Test utterance: "Hey Ziva, light on kar do" or "झिवा, हॉलमधले दिवे बंद कर"'
+            placeholder='Try "Hey Ziva, turn on living room light" then "उसे बंद कर दो"...'
+            disabled={sending}
           />
-          <Button type="submit" disabled={!sampleInput.trim()}>
-            Analyze Speech
+          <Button type="submit" disabled={sending || !sampleInput.trim()}>
+            <MessageSquare className="h-4 w-4" />
+            {sending ? "Thinking..." : "Send to Ziva"}
           </Button>
         </form>
 
         <div className="flex flex-wrap gap-1.5">
           {[
-            "Hey Ziva, light on kar do",
-            "अरे ज़ीवा, पंखा बंद कर",
-            "झिवा, हॉलमधले दिवे बंद कर",
-            "Pankha band kar",
+            "Hey Ziva, turn on living room light",
+            "उसे बंद कर दो",
+            "झिवा, बेडरूमचा पंखा चालू कर",
+            "Ab light bhi chalu kar",
+            "आज पाऊस पडतोय का?",
           ].map((ex) => (
             <button
               key={ex}
               type="button"
-              onClick={() => {
-                setSampleInput(ex);
-                void sendUtterance(ex);
-              }}
+              disabled={sending}
+              onClick={() => void sendUtterance(ex)}
               className="rounded-full border border-border bg-secondary/50 px-2.5 py-1 text-[11px] text-muted-foreground hover:border-primary/50 hover:text-foreground"
             >
               {ex}
@@ -290,33 +354,68 @@ export function ZivaSpeechPanel() {
 
         {err && <p className="text-xs text-rose-400">{err}</p>}
 
-        {result && (
-          <div className="space-y-2 rounded-lg border border-border bg-background/60 p-3 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="default">Lang: {result.detected_language}</Badge>
-              <Badge variant={result.code_switched ? "warning" : "secondary"}>
-                {result.code_switched ? "Code-Switched" : result.script_type}
-              </Badge>
-              <Badge variant={result.wake_word_detected ? "success" : "secondary"}>
-                {result.wake_word_detected ? "Wake: Hey Ziva" : "No Wake Prefix"}
-              </Badge>
-              <Badge variant="secondary">VAD: {result.vad_speech_detected ? "Speech" : "Silence"}</Badge>
-              <Badge variant="secondary">ASR: {result.asr_provider}</Badge>
-              <span className="text-muted-foreground">{result.latency_ms}ms</span>
-            </div>
-            <p>
-              <strong className="text-muted-foreground">Raw:</strong> {result.raw_transcript || "—"}
-            </p>
-            <p>
-              <strong className="text-muted-foreground">Normalized:</strong>{" "}
-              <span className="text-primary">{result.normalized_transcript || "—"}</span>
-            </p>
+        {turns.length > 0 && (
+          <div className="max-h-80 space-y-2.5 overflow-y-auto rounded-lg border border-border bg-background/50 p-3 text-xs">
+            {turns.map((turn) => (
+              <div
+                key={turn.turn_id}
+                className="space-y-1.5 rounded-lg border border-border/70 bg-card/60 p-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">{turn.user_utterance}</span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <Badge variant="default">Lang: {turn.detected_language}</Badge>
+                    {turn.code_switched && <Badge variant="warning">Code-Switched</Badge>}
+                    <Badge variant="secondary">{turn.intent}</Badge>
+                    <Badge variant="secondary">{turn.llm_provider}</Badge>
+                    <span className="text-muted-foreground">{turn.latency_ms}ms</span>
+                  </div>
+                </div>
+
+                {Boolean(turn.resolved_context?.coreference_type) && (
+                  <p className="text-[11px] text-amber-300">
+                    Context Resolved ({String(turn.resolved_context.coreference_type)}):{" "}
+                    {String(
+                      turn.resolved_context.resolved_device_name ||
+                        turn.resolved_context.resolved_room_name ||
+                        ""
+                    )}
+                  </p>
+                )}
+
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-primary">{turn.assistant_reply}</p>
+                  {turn.tts_audio_base64 && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        playTtsAudio(turn.tts_audio_base64!, turn.tts_mime_type || "audio/wav")
+                      }
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                      Play ({turn.tts_provider})
+                    </Button>
+                  )}
+                </div>
+
+                {turn.actions_executed.length > 0 && (
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {turn.actions_executed.map((act) => (
+                      <Badge key={`${turn.turn_id}-${act.device_id}`} variant="success">
+                        {act.device_name} → {act.is_on ? "ON" : "OFF"}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
           </div>
         )}
 
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
           <Languages className="h-3.5 w-3.5 text-primary" />
-          <span>Active Stage 1:</span>
+          <span>Active Languages:</span>
           {languages
             .filter((l) => l.stage1_status === "active")
             .map((l) => (

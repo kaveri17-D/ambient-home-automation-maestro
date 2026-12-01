@@ -221,3 +221,32 @@ export interface VoiceTranscribeResult {
   audio_retained: boolean;
   latency_ms: number;
 }
+
+export interface VoiceChatResult {
+  session_uuid: string;
+  turn_id: number;
+  user_utterance: string;
+  normalized_utterance: string;
+  detected_language: string;
+  response_language: string;
+  code_switched: boolean;
+  wake_word_detected: boolean;
+  intent: string;
+  resolved_context: Record<string, unknown>;
+  actions_executed: Array<{
+    device_id: number;
+    device_name: string;
+    room_id: number;
+    device_type: string;
+    is_on: boolean;
+  }>;
+  assistant_reply: string;
+  llm_provider: string;
+  used_remote_llm: boolean;
+  tts_provider: string;
+  tts_audio_base64: string | null;
+  tts_mime_type: string | null;
+  audio_retained: boolean;
+  latency_ms: number;
+  created_at: string;
+}

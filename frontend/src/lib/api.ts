@@ -14,6 +14,7 @@ import type {
   SystemHealth,
   TokenResponse,
   User,
+  VoiceChatResult,
   VoiceLanguageEntry,
   VoicePreference,
   VoiceTranscribeResult,
@@ -265,6 +266,19 @@ export const api = {
     language_hint?: string;
   }) =>
     request<VoiceTranscribeResult>("/api/v1/voice/transcribe", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  chatVoice: (payload: {
+    session_uuid?: string | null;
+    text?: string;
+    audio_base64?: string;
+    audio_format?: "wav" | "pcm16" | "webm";
+    sample_rate?: number;
+    language_hint?: string;
+    include_tts?: boolean;
+  }) =>
+    request<VoiceChatResult>("/api/v1/voice/chat", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
