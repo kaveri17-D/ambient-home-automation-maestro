@@ -32,7 +32,6 @@ MARATHI_DEVANAGARI_MARKERS = {
 MARATHI_ONLY_MARKERS = {
     "दिवे",
     "हॉलमधले",
-    "चालू",
     "केले",
     "पाऊस",
     "पडतोय",
@@ -40,6 +39,9 @@ MARATHI_ONLY_MARKERS = {
     "झाला",
     "आहे",
     "बेडरूमचा",
+    "माझा",
+    "तुझं",
+    "खोलीतले",
 }
 
 HINDI_DEVANAGARI_MARKERS = {
@@ -61,7 +63,14 @@ HINDI_DEVANAGARI_MARKERS = {
     "जब",
     "मैं",
     "घर",
+    "बत्ती",
+    "चालू",
+    "कैसे",
+    "मेरा",
+    "कमरा",
 }
+
+SHARED_DEVANAGARI_TOKENS = {"चालू", "बंद", "कर", "पंखा"}
 
 ROMAN_HINDI_TOKENS = {
     "kar",
@@ -145,8 +154,8 @@ NORMALIZATION_MAP: list[tuple[str, str]] = [
     (rf"{_BOUND_L}(?:batti|dive|दिवे|बत्ती){_BOUND_R}", "lights"),
     (rf"{_BOUND_L}(?:हॉलमधले|हॉल){_BOUND_R}", "living room"),
     (rf"{_BOUND_L}(?:बेडरूमचा|बेडरूम){_BOUND_R}", "bedroom"),
-    (rf"{_BOUND_L}(?:chalu\s+kar(?:o|do)?|on\s+kar(?:\s+do)?|चालू\s+कर){_BOUND_R}", "turn on"),
-    (rf"{_BOUND_L}(?:band\s+kar(?:\s+do)?|off\s+kar(?:\s+do)?|बंद\s+कर){_BOUND_R}", "turn off"),
+    (rf"{_BOUND_L}(?:chalu\s+kar(?:o|do|de)?|on\s+kar(?:\s+(?:do|de))?|चालू\s+कर(?:\s+(?:दो|दे))?|चालू\s+करा){_BOUND_R}", "turn on"),
+    (rf"{_BOUND_L}(?:band\s+kar(?:o|do|de)?|off\s+kar(?:\s+(?:do|de))?|बंद\s+कर(?:\s+(?:दो|दे))?|बंद\s+करा){_BOUND_R}", "turn off"),
     (rf"{_BOUND_L}(?:thoda\s+kam|थोड़ा\s+कम){_BOUND_R}", "decrease"),
     (rf"{_BOUND_L}(?:thoda\s+jyada|thoda\s+zyada){_BOUND_R}", "increase"),
     (rf"{_BOUND_L}(?:paus\s+padtoy\s+ka|बारिश\s+होने\s+वाली\s+है\s+क्या){_BOUND_R}", "weather rain check"),
@@ -292,17 +301,21 @@ def analyze_and_normalize_text(
     script_type = _detect_script(command_text)
     tokens = set(re.findall(r"[\w\u0900-\u097F]+", command_text.lower()))
 
-    has_mr_dev = bool(tokens & MARATHI_ONLY_MARKERS)
-    has_hi_dev = bool(tokens & HINDI_DEVANAGARI_MARKERS)
+    mr_score = len(tokens & MARATHI_ONLY_MARKERS) + (
+        1 if any(w.endswith(("मधले", "चा", "ची", "चे", "तोय")) for w in tokens) else 0
+    )
+    hi_score = len(tokens & (HINDI_DEVANAGARI_MARKERS - SHARED_DEVANAGARI_TOKENS)) + (
+        1 if any(w in {"दो", "है", "हैं", "करो", "बत्ती"} for w in tokens) else 0
+    )
     has_mr_rom = bool(tokens & (ROMAN_MARATHI_TOKENS - {"chalu", "band", "kar"}))
     has_hi_rom = bool(tokens & ROMAN_HINDI_TOKENS)
     has_en = bool(tokens & ENGLISH_SMART_HOME_TOKENS)
 
     if script_type in {"devanagari", "mixed_devanagari_latin"}:
-        if has_mr_dev:
+        if mr_score > hi_score:
             detected_lang = "mr-en" if script_type == "mixed_devanagari_latin" and has_en else "mr-IN"
             code_switched = script_type == "mixed_devanagari_latin"
-        elif has_hi_dev:
+        elif hi_score > 0 or bool(tokens & SHARED_DEVANAGARI_TOKENS):
             detected_lang = "hi-en" if script_type == "mixed_devanagari_latin" and has_en else "hi-IN"
             code_switched = script_type == "mixed_devanagari_latin"
         else:

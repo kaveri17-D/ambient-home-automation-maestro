@@ -1,0 +1,98 @@
+{
+  "dataset_size": 18,
+  "vad": {
+    "energy_accuracy": 1.0,
+    "silero_installed": false,
+    "cases": [
+      {
+        "case": "clean_speech",
+        "expected_speech": true,
+        "predicted_speech": true,
+        "correct": true,
+        "speech_ratio": 1.0,
+        "rms_energy": 0.1726,
+        "latency_ms": 1.763
+      },
+      {
+        "case": "low_volume_speech",
+        "expected_speech": true,
+        "predicted_speech": true,
+        "correct": true,
+        "speech_ratio": 1.0,
+        "rms_energy": 0.0389,
+        "latency_ms": 1.434
+      },
+      {
+        "case": "silence",
+        "expected_speech": false,
+        "predicted_speech": false,
+        "correct": true,
+        "speech_ratio": 0.0,
+        "rms_energy": 0.0,
+        "latency_ms": 1.125
+      },
+      {
+        "case": "quiet_fan_hum",
+        "expected_speech": false,
+        "predicted_speech": false,
+        "correct": true,
+        "speech_ratio": 0.0,
+        "rms_energy": 0.0044,
+        "latency_ms": 1.327
+      }
+    ]
+  },
+  "multilingual_nlu_stage1": {
+    "language_id_accuracy": 1.0,
+    "code_switch_accuracy": 1.0,
+    "wake_word_text_accuracy": 1.0,
+    "simulated_noisy_asr_wer_mean": 0.0657,
+    "simulated_noisy_asr_cer_mean": 0.0223,
+    "tool_call_raw_accuracy": 0.3571,
+    "tool_call_normalized_accuracy": 1.0,
+    "latency_ms_mean": 0.204,
+    "latency_ms_p95": 0.329,
+    "per_category": {
+      "english": {
+        "total": 3,
+        "lang_ok": 3,
+        "tool_norm_ok": 2
+      },
+      "hindi": {
+        "total": 3,
+        "lang_ok": 3,
+        "tool_norm_ok": 2
+      },
+      "marathi": {
+        "total": 3,
+        "lang_ok": 3,
+        "tool_norm_ok": 2
+      },
+      "hinglish": {
+        "total": 3,
+        "lang_ok": 3,
+        "tool_norm_ok": 3
+      },
+      "marathi_english": {
+        "total": 2,
+        "lang_ok": 2,
+        "tool_norm_ok": 2
+      },
+      "romanized_hindi": {
+        "total": 2,
+        "lang_ok": 2,
+        "tool_norm_ok": 2
+      },
+      "romanized_marathi": {
+        "total": 2,
+        "lang_ok": 2,
+        "tool_norm_ok": 1
+      }
+    }
+  },
+  "external_endpoints_status": {
+    "remote_asr_endpoint": "not_configured_skipped",
+    "gemini_llm": "not_configured_skipped"
+  },
+  "process_rss_mb": 462.27
+}

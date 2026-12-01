@@ -1,0 +1,256 @@
+{
+  "asr_human_speech": {
+    "provider": "faster-whisper-small (int8, CPU, MIT license)",
+    "model_load_ms": 1411.4,
+    "sample_count": 9,
+    "auto_lang_accuracy": 0.4444,
+    "mean_hinted_wer": 1.3889,
+    "mean_hinted_cer": 0.7056,
+    "mean_hinted_latency_ms": 7868.3,
+    "samples": [
+      {
+        "id": "hi_01",
+        "expected_lang": "hi",
+        "reference": "वर्षा",
+        "audio_duration_s": 1.139,
+        "auto_detected_lang": "en",
+        "auto_lang_prob": 0.472,
+        "auto_transcript": "Bursa",
+        "auto_latency_ms": 7621.9,
+        "hinted_transcript": "बर्शा",
+        "hinted_wer": 1.0,
+        "hinted_cer": 0.4,
+        "hinted_latency_ms": 1962.1
+      },
+      {
+        "id": "hi_02",
+        "expected_lang": "hi",
+        "reference": "बनाना",
+        "audio_duration_s": 1.0,
+        "auto_detected_lang": "hi",
+        "auto_lang_prob": 0.623,
+        "auto_transcript": "बनाना",
+        "auto_latency_ms": 3476.2,
+        "hinted_transcript": "बनाना",
+        "hinted_wer": 0.0,
+        "hinted_cer": 0.0,
+        "hinted_latency_ms": 2140.8
+      },
+      {
+        "id": "hi_03",
+        "expected_lang": "hi",
+        "reference": "सोलह",
+        "audio_duration_s": 1.139,
+        "auto_detected_lang": "ur",
+        "auto_lang_prob": 0.625,
+        "auto_transcript": "سولہ",
+        "auto_latency_ms": 3393.9,
+        "hinted_transcript": "सोला",
+        "hinted_wer": 1.0,
+        "hinted_cer": 0.25,
+        "hinted_latency_ms": 1740.8
+      },
+      {
+        "id": "mr_01",
+        "expected_lang": "mr",
+        "reference": "पाणीपुरी",
+        "audio_duration_s": 2.485,
+        "auto_detected_lang": "es",
+        "auto_lang_prob": 0.422,
+        "auto_transcript": "y ya que son los prietes al momento.",
+        "auto_latency_ms": 11022.1,
+        "hinted_transcript": "तुव्यागे सब से लोग पुर्ये ब्रेद्धाण मुदिं",
+        "hinted_wer": 7.0,
+        "hinted_cer": 3.875,
+        "hinted_latency_ms": 2543.6
+      },
+      {
+        "id": "mr_02",
+        "expected_lang": "mr",
+        "reference": "पाटवडी",
+        "audio_duration_s": 0.859,
+        "auto_detected_lang": "en",
+        "auto_lang_prob": 0.272,
+        "auto_transcript": "",
+        "auto_latency_ms": 3366.0,
+        "hinted_transcript": "",
+        "hinted_wer": 1.0,
+        "hinted_cer": 1.0,
+        "hinted_latency_ms": 47809.2
+      },
+      {
+        "id": "mr_03",
+        "expected_lang": "mr",
+        "reference": "वैद्य लावगण",
+        "audio_duration_s": 1.651,
+        "auto_detected_lang": "en",
+        "auto_lang_prob": 0.446,
+        "auto_transcript": "We're good logo",
+        "auto_latency_ms": 3660.9,
+        "hinted_transcript": "वे दिला उगरना",
+        "hinted_wer": 1.5,
+        "hinted_cer": 0.7,
+        "hinted_latency_ms": 9274.9
+      },
+      {
+        "id": "en_01",
+        "expected_lang": "en",
+        "reference": "illumine",
+        "audio_duration_s": 1.309,
+        "auto_detected_lang": "en",
+        "auto_lang_prob": 0.641,
+        "auto_transcript": "Illumin.",
+        "auto_latency_ms": 4325.8,
+        "hinted_transcript": "Illumin.",
+        "hinted_wer": 1.0,
+        "hinted_cer": 0.125,
+        "hinted_latency_ms": 1812.8
+      },
+      {
+        "id": "en_02",
+        "expected_lang": "en",
+        "reference": "defiant",
+        "audio_duration_s": 1.139,
+        "auto_detected_lang": "en",
+        "auto_lang_prob": 0.956,
+        "auto_transcript": "Defiant.",
+        "auto_latency_ms": 3402.3,
+        "hinted_transcript": "Defiant.",
+        "hinted_wer": 0.0,
+        "hinted_cer": 0.0,
+        "hinted_latency_ms": 1765.6
+      },
+      {
+        "id": "en_03",
+        "expected_lang": "en",
+        "reference": "preventative",
+        "audio_duration_s": 1.139,
+        "auto_detected_lang": "en",
+        "auto_lang_prob": 0.988,
+        "auto_transcript": "preventative.",
+        "auto_latency_ms": 3449.9,
+        "hinted_transcript": "preventative.",
+        "hinted_wer": 0.0,
+        "hinted_cer": 0.0,
+        "hinted_latency_ms": 1764.7
+      }
+    ]
+  },
+  "tts_offline_baseline": {
+    "provider": "espeak-ng (offline formant TTS, GPLv3)",
+    "samples": [
+      {
+        "id": "tts_hi",
+        "lang": "hi",
+        "voice": "hi",
+        "input_text": "पंखा बंद कर दिया है।",
+        "synth_latency_ms": 19.3,
+        "duration_s": 1.649,
+        "wav_bytes": 72748,
+        "vad_speech_detected": true,
+        "roundtrip_whisper_transcript": "पंका बंद कर दियाख",
+        "roundtrip_whisper_cer": 0.2
+      },
+      {
+        "id": "tts_mr",
+        "lang": "mr",
+        "voice": "mr",
+        "input_text": "हॉलमधले दिवे बंद केले.",
+        "synth_latency_ms": 14.6,
+        "duration_s": 1.806,
+        "wav_bytes": 79708,
+        "vad_speech_detected": true,
+        "roundtrip_whisper_transcript": "extrapolate the view on scale",
+        "roundtrip_whisper_cer": 1.3889
+      },
+      {
+        "id": "tts_en",
+        "lang": "en",
+        "voice": "en-gb",
+        "input_text": "All living room lights are now off.",
+        "synth_latency_ms": 21.0,
+        "duration_s": 1.927,
+        "wav_bytes": 85014,
+        "vad_speech_detected": true,
+        "roundtrip_whisper_transcript": "All living room lights are off.",
+        "roundtrip_whisper_cer": 0.1071
+      }
+    ]
+  },
+  "remote_and_llm_probes": {
+    "credentials_present": {
+      "GEMINI_API_KEY": false,
+      "HF_TOKEN": false,
+      "SARVAM_API_KEY": false,
+      "VOICE_ASR_ENDPOINT": false
+    },
+    "hf_indic_conformer_probe": {
+      "http_status": 401,
+      "detail": "<!DOCTYPE html>\n<html class=\"\" lang=\"en\">\n<head>\n    <meta charset=\"utf-8\" />\n    <meta\n            name=\"viewport\"\n            content=\"width=device-width, ini",
+      "blocked_reason": "missing_hf_token"
+    },
+    "gemini_live_probe": {
+      "status": "blocked_missing_credentials",
+      "required_env": "GEMINI_API_KEY"
+    },
+    "local_multilingual_normalizer": [
+      {
+        "id": "llm_en",
+        "expected_lang": "en-IN",
+        "detected_lang": "en-IN",
+        "code_switched": false,
+        "normalized": "Turn on the living room light and tell me the status.",
+        "latency_ms": 11.186
+      },
+      {
+        "id": "llm_hi",
+        "expected_lang": "hi-IN",
+        "detected_lang": "hi-IN",
+        "code_switched": false,
+        "normalized": "fan turn off दो और तापमान बताओ।",
+        "latency_ms": 0.224
+      },
+      {
+        "id": "llm_mr",
+        "expected_lang": "mr-IN",
+        "detected_lang": "mr-IN",
+        "code_switched": false,
+        "normalized": "living room lights turn off",
+        "latency_ms": 0.146
+      },
+      {
+        "id": "llm_hien",
+        "expected_lang": "hi-en",
+        "detected_lang": "hi-en",
+        "code_switched": true,
+        "normalized": "it's too hot. AC decrease kar do",
+        "latency_ms": 0.153
+      },
+      {
+        "id": "llm_mren",
+        "expected_lang": "mr-en",
+        "detected_lang": "mr-en",
+        "code_switched": true,
+        "normalized": "bedroom fan turn on ahe",
+        "latency_ms": 0.136
+      },
+      {
+        "id": "llm_romhi",
+        "expected_lang": "hi-IN",
+        "detected_lang": "hi-IN",
+        "code_switched": false,
+        "normalized": "fan turn off aur lights turn on.",
+        "latency_ms": 0.135
+      },
+      {
+        "id": "llm_rommr",
+        "expected_lang": "mr-IN",
+        "detected_lang": "mr-IN",
+        "code_switched": false,
+        "normalized": "weather rain check?",
+        "latency_ms": 0.088
+      }
+    ]
+  },
+  "process_peak_rss_mb": 1263.5
+}

@@ -99,6 +99,26 @@ def test_language_detection_and_romanized_normalization() -> None:
     assert marathi.detected_language == "mr-IN"
     assert marathi.normalized_transcript == "living room lights turn off"
 
+    # Disambiguate shared token "चालू" between Hindi and Marathi
+    hi_chalu = analyze_and_normalize_text("ज़िवा, बत्ती चालू कर दो")
+    assert hi_chalu.wake_word_detected is True
+    assert hi_chalu.detected_language == "hi-IN"
+
+    mr_chalu = analyze_and_normalize_text("झिवा, बेडरूमचा पंखा चालू कर")
+    assert mr_chalu.wake_word_detected is True
+    assert mr_chalu.detected_language == "mr-IN"
+
+    # Auxiliary "दो" must be consumed cleanly with "बंद कर दो" and "चालू कर दो"
+    hi_band_do = analyze_and_normalize_text("अरे ज़ीवा, पंखा बंद कर दो और तापमान बताओ।")
+    assert hi_band_do.detected_language == "hi-IN"
+    assert "turn off" in hi_band_do.normalized_transcript
+    assert "दो" not in hi_band_do.normalized_transcript
+
+    hi_chalu_do = analyze_and_normalize_text("ज़ीवा, बत्ती चालू कर दो")
+    assert hi_chalu_do.detected_language == "hi-IN"
+    assert hi_chalu_do.normalized_transcript == "lights turn on"
+    assert "दो" not in hi_chalu_do.normalized_transcript
+
     roman_hindi = analyze_and_normalize_text("Pankha band kar")
     assert roman_hindi.wake_word_detected is False
     assert roman_hindi.detected_language == "hi-IN"
