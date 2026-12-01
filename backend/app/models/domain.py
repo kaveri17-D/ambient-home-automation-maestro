@@ -1,0 +1,261 @@
+"""SQLAlchemy ORM models for Ambient Home Automation Maestro."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.core.database import Base
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    full_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
+    role: Mapped[str] = mapped_column(String(32), default="admin", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    rooms: Mapped[list[Room]] = relationship(back_populates="owner", cascade="all, delete-orphan")
+    automation_rules: Mapped[list[AutomationRule]] = relationship(
+        back_populates="owner", cascade="all, delete-orphan"
+    )
+    notifications: Mapped[list[Notification]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    agent_interactions: Mapped[list[AgentInteraction]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+
+class Room(Base):
+    __tablename__ = "rooms"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    floor: Mapped[str] = mapped_column(String(50), default="Ground", nullable=False)
+    room_type: Mapped[str] = mapped_column(String(50), default="living", nullable=False)
+    target_temperature: Mapped[float] = mapped_column(Float, default=22.5, nullable=False)
+    is_occupied: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    owner: Mapped[User] = relationship(back_populates="rooms")
+    devices: Mapped[list[Device]] = relationship(
+        back_populates="room", cascade="all, delete-orphan"
+    )
+    sensors: Mapped[list[Sensor]] = relationship(
+        back_populates="room", cascade="all, delete-orphan"
+    )
+
+
+class Device(Base):
+    __tablename__ = "devices"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    room_id: Mapped[int] = mapped_column(
+        ForeignKey("rooms.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    device_type: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    protocol: Mapped[str] = mapped_column(String(32), default="simulator", nullable=False)
+    hardware_id: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    mqtt_topic: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_online: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_on: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    state_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    power_watts: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    manual_override_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    room: Mapped[Room] = relationship(back_populates="devices")
+    sensors: Mapped[list[Sensor]] = relationship(back_populates="device")
+    events: Mapped[list[DeviceEvent]] = relationship(
+        back_populates="device", cascade="all, delete-orphan"
+    )
+
+
+class Sensor(Base):
+    __tablename__ = "sensors"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    room_id: Mapped[int] = mapped_column(
+        ForeignKey("rooms.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    device_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="SET NULL"), nullable=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    sensor_type: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    unit: Mapped[str] = mapped_column(String(24), default="", nullable=False)
+    hardware_id: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
+    mqtt_topic: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    current_value: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    is_online: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_reading_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    room: Mapped[Room] = relationship(back_populates="sensors")
+    device: Mapped[Device | None] = relationship(back_populates="sensors")
+    readings: Mapped[list[SensorReading]] = relationship(
+        back_populates="sensor", cascade="all, delete-orphan"
+    )
+
+
+class SensorReading(Base):
+    __tablename__ = "sensor_readings"
+    __table_args__ = (Index("ix_sensor_readings_sensor_recorded", "sensor_id", "recorded_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sensor_id: Mapped[int] = mapped_column(
+        ForeignKey("sensors.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    raw_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )
+
+    sensor: Mapped[Sensor] = relationship(back_populates="readings")
+
+
+class AutomationRule(Base):
+    __tablename__ = "automation_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(140), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    trigger_type: Mapped[str] = mapped_column(String(40), default="sensor", nullable=False)
+    conditions: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    actions: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    cooldown_seconds: Mapped[int] = mapped_column(Integer, default=60, nullable=False)
+    priority: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    respect_manual_override: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_triggered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    owner: Mapped[User] = relationship(back_populates="automation_rules")
+    executions: Mapped[list[AutomationExecution]] = relationship(
+        back_populates="rule", cascade="all, delete-orphan"
+    )
+
+
+class AutomationExecution(Base):
+    __tablename__ = "automation_executions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    rule_id: Mapped[int] = mapped_column(
+        ForeignKey("automation_rules.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    status: Mapped[str] = mapped_column(String(40), nullable=False)
+    trigger_context: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    actions_taken: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    executed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )
+
+    rule: Mapped[AutomationRule] = relationship(back_populates="executions")
+
+
+class DeviceEvent(Base):
+    __tablename__ = "device_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    device_id: Mapped[int] = mapped_column(
+        ForeignKey("devices.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    event_type: Mapped[str] = mapped_column(String(60), nullable=False)
+    source: Mapped[str] = mapped_column(String(40), default="user", nullable=False)
+    previous_state: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    new_state: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )
+
+    device: Mapped[Device] = relationship(back_populates="events")
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    category: Mapped[str] = mapped_column(String(40), default="info", nullable=False)
+    severity: Mapped[str] = mapped_column(String(24), default="low", nullable=False)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    source_agent: Mapped[str] = mapped_column(String(64), default="system", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )
+
+    user: Mapped[User] = relationship(back_populates="notifications")
+
+
+class AgentInteraction(Base):
+    __tablename__ = "agent_interactions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    command_text: Mapped[str] = mapped_column(Text, nullable=False)
+    input_mode: Mapped[str] = mapped_column(String(16), default="text", nullable=False)
+    intent: Mapped[str] = mapped_column(String(64), default="general", nullable=False)
+    agents_invoked: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    plan_summary: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    response_text: Mapped[str] = mapped_column(Text, nullable=False)
+    actions_executed: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON, default=list, nullable=False
+    )
+    used_llm: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, index=True
+    )
+
+    user: Mapped[User] = relationship(back_populates="agent_interactions")

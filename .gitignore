@@ -1,0 +1,59 @@
+# Environment files (keep example templates tracked)
+.env
+.env.*
+!.env.example
+!.env.local.example
+!backend/.env.example
+!frontend/.env.example
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+build/
+.vercel/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+next-env.d.ts
+*.tsbuildinfo
+
+# Python / FastAPI
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Local databases, ChromaDB & broker persistence
+*.db
+*.sqlite
+*.sqlite3
+chroma_data/
+backend/chroma_data/
+deployment/mosquitto/data/
+deployment/mosquitto/log/
+
+# Testing & coverage
+coverage/
+htmlcov/
+.coverage
+test-results/
+playwright-report/
+
+# Logs, secrets & temporary files
+*.log
+*.pem
+*.key
+*.crt
+credentials*.json
+.DS_Store
+Thumbs.db
+tmp/
+*.tmp
