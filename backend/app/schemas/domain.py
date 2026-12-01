@@ -343,3 +343,93 @@ class SimulatorEventTriggerRequest(BaseModel):
 class SimulatorDeviceConnectivityRequest(BaseModel):
     device_id: int
     is_online: bool
+
+
+# ------------------------------------------------------------------------------
+# Ziva Voice Subsystem Schemas (Stage 1)
+# ------------------------------------------------------------------------------
+
+VoiceOperatingMode = Literal["hybrid", "local", "cloud"]
+VoiceLanguageCode = Literal["auto", "en-IN", "hi-IN", "mr-IN", "hi-en", "mr-en"]
+
+
+class VoicePreferenceRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    user_id: int
+    preferred_language: str
+    dialect_hint: str
+    operating_mode: str
+    wake_word: str
+    tts_voice: str
+    store_audio_samples: bool
+    consent_for_dataset: bool
+    updated_at: datetime
+
+
+class VoicePreferenceUpdate(BaseModel):
+    preferred_language: VoiceLanguageCode | None = None
+    dialect_hint: str | None = Field(default=None, min_length=1, max_length=48)
+    operating_mode: VoiceOperatingMode | None = None
+    tts_voice: str | None = Field(default=None, min_length=1, max_length=64)
+    store_audio_samples: bool | None = None
+    consent_for_dataset: bool | None = None
+
+
+class VoiceSessionCreate(BaseModel):
+    operating_mode: VoiceOperatingMode | None = None
+    preferred_language: VoiceLanguageCode | None = None
+
+
+class VoiceSessionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    session_uuid: str
+    user_id: int
+    operating_mode: str
+    preferred_language: str
+    last_detected_language: str | None
+    turn_count: int
+    is_active: bool
+    created_at: datetime
+    last_activity_at: datetime
+
+
+class VoiceTranscribeRequest(BaseModel):
+    session_uuid: str | None = None
+    audio_base64: str | None = None
+    audio_format: Literal["wav", "pcm16", "webm"] = "wav"
+    sample_rate: int = Field(default=16000, ge=8000, le=48000)
+    channels: int = Field(default=1, ge=1, le=2)
+    text_hint: str | None = Field(default=None, max_length=1000)
+    language_hint: VoiceLanguageCode | None = None
+
+
+class VoiceTranscribeResponse(BaseModel):
+    session_uuid: str | None = None
+    vad_speech_detected: bool
+    speech_ratio: float
+    duration_seconds: float
+    asr_provider: str
+    asr_status: str
+    raw_transcript: str
+    normalized_transcript: str
+    wake_word_detected: bool
+    command_text: str
+    detected_language: str
+    code_switched: bool
+    script_type: str
+    dialect_hint: str
+    audio_retained: bool = False
+    latency_ms: int
+
+
+class VoiceLanguageEntry(BaseModel):
+    code: str
+    name: str
+    native_name: str
+    scripts: list[str]
+    stage1_status: Literal["active", "planned"]
+    asr_support: str
+    code_switching_with_en: bool
+

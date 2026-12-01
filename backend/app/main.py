@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -19,6 +20,12 @@ from app.core.ws_manager import ws_manager
 from app.iot.mqtt_bridge import mqtt_bridge
 from app.iot.simulator import iot_simulator
 from app.models import User
+from app.voice.audio_capture.processor import AudioValidationError
+from app.voice.voice_session import (
+    create_or_resume_session,
+    transcribe_speech_pipeline,
+    voice_ws_manager,
+)
 
 setup_logging()
 settings = get_settings()
@@ -69,33 +76,59 @@ async def health_check() -> dict[str, Any]:
             "mqtt": "connected" if mqtt_bridge.is_connected else "disconnected",
             "simulator": "running" if iot_simulator.is_enabled else "stopped",
             "ai_gemini": "configured" if settings.gemini_configured else "fallback_deterministic",
+            "ziva_voice": settings.VOICE_MODE if settings.VOICE_ENABLED else "disabled",
+            "ziva_asr": settings.VOICE_ASR_PROVIDER,
         },
         "websocket_clients": ws_manager.active_count,
+        "voice_websocket_clients": voice_ws_manager.active_count,
     }
+
+
+def _extract_ws_token(websocket: WebSocket) -> tuple[str | None, str | None]:
+    """Extract JWT from Authorization header or Sec-WebSocket-Protocol (`ziva.bearer`, <jwt>).
+
+    Avoids URL query-parameter JWT exposure in server/proxy/browser logs.
+    """
+    auth_header = websocket.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        return auth_header.split(" ", 1)[1].strip(), None
+
+    raw_proto = websocket.headers.get("sec-websocket-protocol", "")
+    protocols = [p.strip() for p in raw_proto.split(",") if p.strip()]
+    if len(protocols) >= 2 and protocols[0] == "ziva.bearer":
+        return protocols[1], "ziva.bearer"
+    for proto in protocols:
+        if proto.startswith("ziva.bearer."):
+            return proto[len("ziva.bearer.") :], proto
+    return None, None
+
+
+def _authenticate_ws_user(websocket: WebSocket, db: Session) -> tuple[User | None, str | None]:
+    token, accepted_subprotocol = _extract_ws_token(websocket)
+    if not token:
+        return None, None
+    try:
+        payload = decode_access_token(token)
+        user_id = int(payload["sub"])
+    except Exception:
+        return None, None
+    user = db.get(User, user_id)
+    if user is None or not user.is_active:
+        return None, None
+    return user, accepted_subprotocol
 
 
 @app.websocket("/ws/live")
 async def live_websocket(
     websocket: WebSocket,
-    token: str | None = None,
     db: Session = Depends(get_db),
 ) -> None:
-    if not token:
-        await websocket.close(code=1008)
-        return
-    try:
-        payload = decode_access_token(token)
-        user_id = int(payload["sub"])
-    except Exception:
+    user, accepted_subprotocol = _authenticate_ws_user(websocket, db)
+    if user is None:
         await websocket.close(code=1008)
         return
 
-    user = db.get(User, user_id)
-    if user is None or not user.is_active:
-        await websocket.close(code=1008)
-        return
-
-    await ws_manager.connect(websocket, user_id=user.id)
+    await ws_manager.connect(websocket, user_id=user.id, subprotocol=accepted_subprotocol)
     try:
         await websocket.send_json(
             {
@@ -111,3 +144,121 @@ async def live_websocket(
         ws_manager.disconnect(websocket)
     except Exception:
         ws_manager.disconnect(websocket)
+
+
+@app.websocket("/ws/voice")
+async def voice_websocket(
+    websocket: WebSocket,
+    db: Session = Depends(get_db),
+) -> None:
+    if not settings.VOICE_ENABLED:
+        await websocket.close(code=1013)
+        return
+    user, accepted_subprotocol = _authenticate_ws_user(websocket, db)
+    if user is None:
+        await websocket.close(code=1008)
+        return
+
+    await voice_ws_manager.connect(websocket, user_id=user.id, subprotocol=accepted_subprotocol)
+    session = create_or_resume_session(db, user_id=user.id)
+    audio_buffer = bytearray()
+
+    try:
+        await voice_ws_manager.send_to_user(
+            user.id,
+            "voice_session_ready",
+            {
+                "session_uuid": session.session_uuid,
+                "operating_mode": session.operating_mode,
+                "preferred_language": session.preferred_language,
+                "wake_word": settings.VOICE_WAKE_PHRASE,
+                "audio_retained": False,
+            },
+        )
+        while True:
+            frame_msg = await websocket.receive()
+            if frame_msg.get("type") == "websocket.disconnect":
+                break
+
+            if frame_msg.get("bytes") is not None:
+                chunk = frame_msg["bytes"]
+                if len(audio_buffer) + len(chunk) > settings.VOICE_MAX_AUDIO_BYTES:
+                    audio_buffer.clear()
+                    await voice_ws_manager.send_to_user(
+                        user.id,
+                        "voice_error",
+                        {"detail": "Streamed audio buffer exceeded limit and was cleared."},
+                    )
+                    continue
+                audio_buffer.extend(chunk)
+                await voice_ws_manager.send_to_user(
+                    user.id,
+                    "vad_status",
+                    {"buffered_bytes": len(audio_buffer), "speech_detected": len(chunk) > 0},
+                )
+                continue
+
+            raw_text = frame_msg.get("text")
+            if not raw_text:
+                continue
+            if raw_text.strip().lower() == "ping":
+                await websocket.send_json({"type": "pong"})
+                continue
+
+            try:
+                msg = json.loads(raw_text)
+            except json.JSONDecodeError:
+                await voice_ws_manager.send_to_user(
+                    user.id, "voice_error", {"detail": "Invalid JSON frame."}
+                )
+                continue
+
+            msg_type = msg.get("type", "")
+            if msg_type == "ping":
+                await websocket.send_json({"type": "pong"})
+            elif msg_type == "text_utterance":
+                try:
+                    res = await transcribe_speech_pipeline(
+                        db,
+                        user_id=user.id,
+                        session_uuid=session.session_uuid,
+                        text_hint=str(msg.get("text", "")),
+                        language_hint=msg.get("language_hint"),
+                    )
+                    await voice_ws_manager.send_to_user(user.id, "final_transcript", res)
+                except (AudioValidationError, ValueError, PermissionError) as exc:
+                    await voice_ws_manager.send_to_user(user.id, "voice_error", {"detail": str(exc)})
+            elif msg_type == "audio_chunk":
+                is_final = bool(msg.get("is_final", True))
+                if not is_final:
+                    partial_hint = str(msg.get("text_hint", "")).strip()
+                    await voice_ws_manager.send_to_user(
+                        user.id,
+                        "partial_transcript",
+                        {"text": partial_hint, "session_uuid": session.session_uuid},
+                    )
+                    continue
+                try:
+                    buf_bytes = bytes(audio_buffer) if audio_buffer and not msg.get("audio_base64") else None
+                    audio_buffer.clear()
+                    res = await transcribe_speech_pipeline(
+                        db,
+                        user_id=user.id,
+                        session_uuid=session.session_uuid,
+                        raw_bytes=buf_bytes,
+                        audio_base64=msg.get("audio_base64"),
+                        audio_format=str(msg.get("audio_format", "wav")),
+                        sample_rate=int(msg.get("sample_rate", 16000)),
+                        channels=int(msg.get("channels", 1)),
+                        text_hint=msg.get("text_hint"),
+                        language_hint=msg.get("language_hint"),
+                    )
+                    await voice_ws_manager.send_to_user(user.id, "final_transcript", res)
+                except (AudioValidationError, ValueError, PermissionError) as exc:
+                    audio_buffer.clear()
+                    await voice_ws_manager.send_to_user(user.id, "voice_error", {"detail": str(exc)})
+    except WebSocketDisconnect:
+        pass
+    finally:
+        audio_buffer.clear()
+        voice_ws_manager.disconnect(websocket)

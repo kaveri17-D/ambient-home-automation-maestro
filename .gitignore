@@ -57,3 +57,14 @@ credentials*.json
 Thumbs.db
 tmp/
 *.tmp
+
+# Audio recordings & local model checkpoints
+*.wav
+*.mp3
+*.ogg
+*.flac
+*.webm
+*.onnx
+*.pt
+*.safetensors
+models_cache/

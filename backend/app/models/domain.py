@@ -49,6 +49,12 @@ class User(Base):
     agent_interactions: Mapped[list[AgentInteraction]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    voice_preference: Mapped[VoicePreference | None] = relationship(
+        back_populates="user", cascade="all, delete-orphan", uselist=False
+    )
+    voice_sessions: Mapped[list[VoiceSession]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class Room(Base):
@@ -259,3 +265,45 @@ class AgentInteraction(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="agent_interactions")
+
+
+class VoicePreference(Base):
+    __tablename__ = "voice_preferences"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False, index=True
+    )
+    preferred_language: Mapped[str] = mapped_column(String(24), default="auto", nullable=False)
+    dialect_hint: Mapped[str] = mapped_column(String(48), default="standard", nullable=False)
+    operating_mode: Mapped[str] = mapped_column(String(16), default="hybrid", nullable=False)
+    wake_word: Mapped[str] = mapped_column(String(64), default="Hey Ziva", nullable=False)
+    tts_voice: Mapped[str] = mapped_column(String(64), default="ziva_default", nullable=False)
+    store_audio_samples: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    consent_for_dataset: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="voice_preference")
+
+
+class VoiceSession(Base):
+    __tablename__ = "voice_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    session_uuid: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    operating_mode: Mapped[str] = mapped_column(String(16), default="hybrid", nullable=False)
+    preferred_language: Mapped[str] = mapped_column(String(24), default="auto", nullable=False)
+    last_detected_language: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    turn_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    last_activity_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="voice_sessions")

@@ -17,8 +17,10 @@ class WebSocketManager:
     def __init__(self) -> None:
         self._connections: dict[WebSocket, int] = {}
 
-    async def connect(self, websocket: WebSocket, *, user_id: int) -> None:
-        await websocket.accept()
+    async def connect(
+        self, websocket: WebSocket, *, user_id: int, subprotocol: str | None = None
+    ) -> None:
+        await websocket.accept(subprotocol=subprotocol)
         self._connections[websocket] = user_id
         logger.debug("WebSocket connected for user_id=%d (active=%d)", user_id, len(self._connections))
 

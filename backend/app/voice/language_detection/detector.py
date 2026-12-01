@@ -1,0 +1,340 @@
+"""Language detection, code-switching, wake phrase stripping, and Romanized normalization."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any
+
+WAKE_PATTERNS = [
+    r"^(?:hey|hi|ok|okay|arre|arey|oye|ae|a)?\s*(?:ziva|zeva|jiva|jeeva)(?=$|[\s,:\-।?!.])[\s,:\-।?!.]*",
+    r"^(?:अरे|ए|हे)?\s*(?:ज़ीवा|झिवा|जीवा|जिवा|ज़िवा)(?=$|[\s,:\-।?!.])[\s,:\-।?!.]*",
+]
+
+MARATHI_DEVANAGARI_MARKERS = {
+    "दिवे",
+    "हॉलमधले",
+    "बंद",
+    "चालू",
+    "केले",
+    "कर",
+    "पाऊस",
+    "पडतोय",
+    "झालं",
+    "झाला",
+    "आहे",
+    "का",
+    "खोली",
+    "बेडरूमचा",
+    "पंखा",
+}
+
+MARATHI_ONLY_MARKERS = {
+    "दिवे",
+    "हॉलमधले",
+    "चालू",
+    "केले",
+    "पाऊस",
+    "पडतोय",
+    "झालं",
+    "झाला",
+    "आहे",
+    "बेडरूमचा",
+}
+
+HINDI_DEVANAGARI_MARKERS = {
+    "पंखा",
+    "बंद",
+    "कर",
+    "दो",
+    "कम",
+    "ज़्यादा",
+    "थोड़ा",
+    "बारिश",
+    "होने",
+    "वाली",
+    "है",
+    "क्या",
+    "अरे",
+    "अभी",
+    "भी",
+    "जब",
+    "मैं",
+    "घर",
+}
+
+ROMAN_HINDI_TOKENS = {
+    "kar",
+    "karo",
+    "karde",
+    "kardo",
+    "band",
+    "chalu",
+    "pankha",
+    "batti",
+    "thoda",
+    "kam",
+    "jyada",
+    "zyada",
+    "ab",
+    "abhi",
+    "bhi",
+    "ghar",
+    "aaj",
+    "barish",
+    "kya",
+    "hai",
+    "toh",
+    "jab",
+}
+
+ROMAN_MARATHI_TOKENS = {
+    "dive",
+    "paus",
+    "padtoy",
+    "jevan",
+    "zala",
+    "zhala",
+    "ka",
+    "ahe",
+    "kholi",
+    "madhle",
+    "chalu",
+    "band",
+    "kar",
+}
+
+ENGLISH_SMART_HOME_TOKENS = {
+    "light",
+    "lights",
+    "fan",
+    "fans",
+    "ac",
+    "plug",
+    "curtain",
+    "curtains",
+    "lock",
+    "bedroom",
+    "living",
+    "kitchen",
+    "office",
+    "hall",
+    "room",
+    "temperature",
+    "temp",
+    "on",
+    "off",
+    "turn",
+    "switch",
+    "set",
+    "hot",
+    "cool",
+    "degrees",
+    "sure",
+    "please",
+    "check",
+    "weather",
+}
+
+# Maps regional Devanagari and Romanized terms to normalized smart-home concepts
+# Uses Unicode-safe whitespace/punctuation boundaries because Python's \b breaks on Devanagari matras.
+_BOUND_L = r"(?<!\S)"
+_BOUND_R = r"(?=$|[\s,।?!.])"
+NORMALIZATION_MAP: list[tuple[str, str]] = [
+    (rf"{_BOUND_L}(?:pankha|पंखा){_BOUND_R}", "fan"),
+    (rf"{_BOUND_L}(?:batti|dive|दिवे|बत्ती){_BOUND_R}", "lights"),
+    (rf"{_BOUND_L}(?:हॉलमधले|हॉल){_BOUND_R}", "living room"),
+    (rf"{_BOUND_L}(?:बेडरूमचा|बेडरूम){_BOUND_R}", "bedroom"),
+    (rf"{_BOUND_L}(?:chalu\s+kar(?:o|do)?|on\s+kar(?:\s+do)?|चालू\s+कर){_BOUND_R}", "turn on"),
+    (rf"{_BOUND_L}(?:band\s+kar(?:\s+do)?|off\s+kar(?:\s+do)?|बंद\s+कर){_BOUND_R}", "turn off"),
+    (rf"{_BOUND_L}(?:thoda\s+kam|थोड़ा\s+कम){_BOUND_R}", "decrease"),
+    (rf"{_BOUND_L}(?:thoda\s+jyada|thoda\s+zyada){_BOUND_R}", "increase"),
+    (rf"{_BOUND_L}(?:paus\s+padtoy\s+ka|बारिश\s+होने\s+वाली\s+है\s+क्या){_BOUND_R}", "weather rain check"),
+]
+
+LANGUAGE_REGISTRY: list[dict[str, Any]] = [
+    {
+        "code": "en-IN",
+        "name": "English (India)",
+        "native_name": "English",
+        "scripts": ["Latin"],
+        "stage1_status": "active",
+        "asr_support": "hybrid_text_hint / indic-conformer",
+        "code_switching_with_en": True,
+    },
+    {
+        "code": "hi-IN",
+        "name": "Hindi",
+        "native_name": "हिन्दी",
+        "scripts": ["Devanagari", "Latin (Romanized)"],
+        "stage1_status": "active",
+        "asr_support": "indic-conformer-600m / hybrid",
+        "code_switching_with_en": True,
+    },
+    {
+        "code": "mr-IN",
+        "name": "Marathi",
+        "native_name": "मराठी",
+        "scripts": ["Devanagari", "Latin (Romanized)"],
+        "stage1_status": "active",
+        "asr_support": "indic-conformer-600m / hybrid",
+        "code_switching_with_en": True,
+    },
+    {
+        "code": "hi-en",
+        "name": "Hinglish (Code-Switched)",
+        "native_name": "Hinglish",
+        "scripts": ["Latin", "Devanagari+Latin"],
+        "stage1_status": "active",
+        "asr_support": "code-switch normalizer + LLM",
+        "code_switching_with_en": True,
+    },
+    {
+        "code": "mr-en",
+        "name": "Marathi-English (Code-Switched)",
+        "native_name": "Marathi-English",
+        "scripts": ["Latin", "Devanagari+Latin"],
+        "stage1_status": "active",
+        "asr_support": "code-switch normalizer + LLM",
+        "code_switching_with_en": True,
+    },
+    {
+        "code": "ta-IN",
+        "name": "Tamil",
+        "native_name": "தமிழ்",
+        "scripts": ["Tamil"],
+        "stage1_status": "planned",
+        "asr_support": "Stage 6 expansion",
+        "code_switching_with_en": True,
+    },
+    {
+        "code": "te-IN",
+        "name": "Telugu",
+        "native_name": "తెలుగు",
+        "scripts": ["Telugu"],
+        "stage1_status": "planned",
+        "asr_support": "Stage 6 expansion",
+        "code_switching_with_en": True,
+    },
+    {
+        "code": "bn-IN",
+        "name": "Bengali",
+        "native_name": "বাংলা",
+        "scripts": ["Bengali"],
+        "stage1_status": "planned",
+        "asr_support": "Stage 6 expansion",
+        "code_switching_with_en": True,
+    },
+    {
+        "code": "gu-IN",
+        "name": "Gujarati",
+        "native_name": "ગુજરાતી",
+        "scripts": ["Gujarati"],
+        "stage1_status": "planned",
+        "asr_support": "Stage 6 expansion",
+        "code_switching_with_en": True,
+    },
+]
+
+
+@dataclass(slots=True)
+class LanguageAnalysis:
+    detected_language: str
+    code_switched: bool
+    script_type: str
+    dialect_hint: str
+    wake_word_detected: bool
+    command_text: str
+    normalized_transcript: str
+
+
+def _detect_script(text: str) -> str:
+    has_devanagari = bool(re.search(r"[\u0900-\u097F]", text))
+    has_latin = bool(re.search(r"[A-Za-z]", text))
+    if has_devanagari and has_latin:
+        return "mixed_devanagari_latin"
+    if has_devanagari:
+        return "devanagari"
+    if has_latin:
+        return "latin"
+    return "unknown"
+
+
+def _strip_wake_phrase(text: str) -> tuple[bool, str]:
+    cleaned = text.strip()
+    for pat in WAKE_PATTERNS:
+        m = re.match(pat, cleaned, flags=re.IGNORECASE)
+        if m:
+            remainder = cleaned[m.end() :].strip(" ,.-")
+            return True, remainder or cleaned
+    return False, cleaned
+
+
+def analyze_and_normalize_text(
+    raw_text: str,
+    *,
+    preferred_language: str = "auto",
+) -> LanguageAnalysis:
+    """Detect Hindi/Marathi/English/code-switching and normalize Romanized smart-home commands."""
+    raw = raw_text.strip()
+    if not raw:
+        return LanguageAnalysis(
+            detected_language=preferred_language if preferred_language != "auto" else "en-IN",
+            code_switched=False,
+            script_type="unknown",
+            dialect_hint="standard",
+            wake_word_detected=False,
+            command_text="",
+            normalized_transcript="",
+        )
+
+    wake_detected, command_text = _strip_wake_phrase(raw)
+    script_type = _detect_script(command_text)
+    tokens = set(re.findall(r"[\w\u0900-\u097F]+", command_text.lower()))
+
+    has_mr_dev = bool(tokens & MARATHI_ONLY_MARKERS)
+    has_hi_dev = bool(tokens & HINDI_DEVANAGARI_MARKERS)
+    has_mr_rom = bool(tokens & (ROMAN_MARATHI_TOKENS - {"chalu", "band", "kar"}))
+    has_hi_rom = bool(tokens & ROMAN_HINDI_TOKENS)
+    has_en = bool(tokens & ENGLISH_SMART_HOME_TOKENS)
+
+    if script_type in {"devanagari", "mixed_devanagari_latin"}:
+        if has_mr_dev:
+            detected_lang = "mr-en" if script_type == "mixed_devanagari_latin" and has_en else "mr-IN"
+            code_switched = script_type == "mixed_devanagari_latin"
+        elif has_hi_dev:
+            detected_lang = "hi-en" if script_type == "mixed_devanagari_latin" and has_en else "hi-IN"
+            code_switched = script_type == "mixed_devanagari_latin"
+        else:
+            detected_lang = "hi-IN"
+            code_switched = script_type == "mixed_devanagari_latin"
+    else:
+        if has_mr_rom:
+            detected_lang = "mr-en" if has_en else "mr-IN"
+            code_switched = has_en
+        elif has_hi_rom:
+            detected_lang = "hi-en" if has_en else "hi-IN"
+            code_switched = has_en
+        else:
+            detected_lang = "en-IN"
+            code_switched = False
+
+    if preferred_language != "auto" and detected_lang == "en-IN" and script_type == "unknown":
+        detected_lang = preferred_language
+
+    normalized = command_text
+    for pattern, replacement in NORMALIZATION_MAP:
+        normalized = re.sub(pattern, replacement, normalized, flags=re.IGNORECASE)
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+
+    dialect_hint = "colloquial_pune_west" if "पडतोय" in command_text or "padtoy" in command_text.lower() else "standard"
+
+    return LanguageAnalysis(
+        detected_language=detected_lang,
+        code_switched=code_switched,
+        script_type=script_type,
+        dialect_hint=dialect_hint,
+        wake_word_detected=wake_detected,
+        command_text=command_text,
+        normalized_transcript=normalized,
+    )

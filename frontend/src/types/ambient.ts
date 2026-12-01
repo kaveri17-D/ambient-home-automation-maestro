@@ -178,4 +178,46 @@ export interface SystemHealth {
   environment: string;
   services: Record<string, string>;
   websocket_clients: number;
+  voice_websocket_clients?: number;
+}
+
+export interface VoicePreference {
+  user_id: number;
+  preferred_language: string;
+  dialect_hint: string;
+  operating_mode: "hybrid" | "local" | "cloud";
+  wake_word: string;
+  tts_voice: string;
+  store_audio_samples: boolean;
+  consent_for_dataset: boolean;
+  updated_at: string;
+}
+
+export interface VoiceLanguageEntry {
+  code: string;
+  name: string;
+  native_name: string;
+  scripts: string[];
+  stage1_status: "active" | "planned";
+  asr_support: string;
+  code_switching_with_en: boolean;
+}
+
+export interface VoiceTranscribeResult {
+  session_uuid: string | null;
+  vad_speech_detected: boolean;
+  speech_ratio: number;
+  duration_seconds: number;
+  asr_provider: string;
+  asr_status: string;
+  raw_transcript: string;
+  normalized_transcript: string;
+  wake_word_detected: boolean;
+  command_text: string;
+  detected_language: string;
+  code_switched: boolean;
+  script_type: string;
+  dialect_hint: string;
+  audio_retained: boolean;
+  latency_ms: number;
 }

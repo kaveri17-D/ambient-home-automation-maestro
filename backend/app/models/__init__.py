@@ -11,6 +11,8 @@ from app.models.domain import (
     Sensor,
     SensorReading,
     User,
+    VoicePreference,
+    VoiceSession,
 )
 
 __all__ = [
@@ -24,4 +26,6 @@ __all__ = [
     "Sensor",
     "SensorReading",
     "User",
+    "VoicePreference",
+    "VoiceSession",
 ]

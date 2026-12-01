@@ -380,9 +380,14 @@ def test_cross_user_websocket_simulator_and_automation_isolation(
     assert client.get("/api/v1/simulator/status", headers=headers_a).json()["enabled"] is False
     assert client.get("/api/v1/simulator/status", headers=headers_b).json()["enabled"] is True
 
-    # Connect both users to /ws/live simultaneously
-    with client.websocket_connect(f"/ws/live?token={token_a}") as ws_a, client.websocket_connect(
-        f"/ws/live?token={token_b}"
+    # Query-parameter JWT exposure must also be rejected
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(f"/ws/live?token={token_a}"):
+            pass
+
+    # Connect both users to /ws/live simultaneously via Sec-WebSocket-Protocol
+    with client.websocket_connect("/ws/live", subprotocols=["ziva.bearer", token_a]) as ws_a, client.websocket_connect(
+        "/ws/live", subprotocols=["ziva.bearer", token_b]
     ) as ws_b:
         # Initial simulator_status handshake must reflect each user's own toggle state
         init_a = ws_a.receive_json()

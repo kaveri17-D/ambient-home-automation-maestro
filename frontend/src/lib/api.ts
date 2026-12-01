@@ -14,6 +14,9 @@ import type {
   SystemHealth,
   TokenResponse,
   User,
+  VoiceLanguageEntry,
+  VoicePreference,
+  VoiceTranscribeResult,
   WeatherInfo,
 } from "@/types/ambient";
 
@@ -22,6 +25,9 @@ export const API_BASE_URL =
 
 export const WS_BASE_URL =
   process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/ws/live";
+
+export const VOICE_WS_URL =
+  WS_BASE_URL.replace(/\/ws\/live$/, "/ws/voice");
 
 const TOKEN_STORAGE_KEY = "ambient_maestro_token";
 
@@ -241,5 +247,25 @@ export const api = {
     request<Device>("/api/v1/simulator/device-connectivity", {
       method: "POST",
       body: JSON.stringify({ device_id, is_online }),
+    }),
+
+  // Ziva Voice Infrastructure (Stage 1)
+  getVoiceLanguages: () => request<VoiceLanguageEntry[]>("/api/v1/voice/languages"),
+  getVoicePreferences: () => request<VoicePreference>("/api/v1/voice/preferences"),
+  updateVoicePreferences: (payload: Partial<VoicePreference>) =>
+    request<VoicePreference>("/api/v1/voice/preferences", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  transcribeVoice: (payload: {
+    audio_base64?: string;
+    audio_format?: "wav" | "pcm16" | "webm";
+    sample_rate?: number;
+    text_hint?: string;
+    language_hint?: string;
+  }) =>
+    request<VoiceTranscribeResult>("/api/v1/voice/transcribe", {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
 };

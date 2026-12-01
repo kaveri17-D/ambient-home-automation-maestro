@@ -1,0 +1,115 @@
+"""Pluggable Automatic Speech Recognition (ASR) adapters for Ziva."""
+
+from __future__ import annotations
+
+import logging
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+import httpx
+
+from app.core.config import get_settings
+from app.voice.audio_capture.processor import AudioFrame
+
+logger = logging.getLogger("ziva.asr")
+
+
+@dataclass(slots=True)
+class ASRResult:
+    text: str
+    provider: str
+    status: str
+    confidence: float
+    language_hint: str | None = None
+
+
+class BaseASRAdapter(ABC):
+    """Replaceable ASR interface allowing IndicConformer/IndicTranscribe swapping."""
+
+    @abstractmethod
+    async def transcribe(
+        self,
+        frame: AudioFrame,
+        *,
+        language_hint: str | None = None,
+        text_hint: str | None = None,
+    ) -> ASRResult:
+        """Convert audio frame to text transcript."""
+
+
+class HTTPInferenceASRAdapter(BaseASRAdapter):
+    """Delegates audio transcription to an external GPU ASR inference service."""
+
+    def __init__(self, provider: str, endpoint: str, timeout_seconds: float = 12.0) -> None:
+        self.provider = provider
+        self.endpoint = endpoint
+        self.timeout_seconds = timeout_seconds
+
+    async def transcribe(
+        self,
+        frame: AudioFrame,
+        *,
+        language_hint: str | None = None,
+        text_hint: str | None = None,
+    ) -> ASRResult:
+        if not self.endpoint:
+            return await LocalFallbackASRAdapter().transcribe(
+                frame, language_hint=language_hint, text_hint=text_hint
+            )
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                files = {"audio": (f"audio.{frame.audio_format}", frame.raw_bytes, "application/octet-stream")}
+                data = {"language": language_hint or "auto", "sample_rate": str(frame.sample_rate)}
+                resp = await client.post(self.endpoint, files=files, data=data)
+                resp.raise_for_status()
+                body = resp.json()
+                return ASRResult(
+                    text=str(body.get("text", "")).strip(),
+                    provider=self.provider,
+                    status="ok",
+                    confidence=float(body.get("confidence", 0.9)),
+                    language_hint=body.get("language") or language_hint,
+                )
+        except Exception as exc:
+            logger.warning("Remote ASR (%s) unavailable (%s); falling back.", self.provider, exc)
+            return await LocalFallbackASRAdapter().transcribe(
+                frame, language_hint=language_hint, text_hint=text_hint
+            )
+
+
+class LocalFallbackASRAdapter(BaseASRAdapter):
+    """Local Stage 1 fallback: preserves client speech transcript hints or reports unconfigured ASR."""
+
+    async def transcribe(
+        self,
+        frame: AudioFrame,
+        *,
+        language_hint: str | None = None,
+        text_hint: str | None = None,
+    ) -> ASRResult:
+        if text_hint and text_hint.strip():
+            return ASRResult(
+                text=text_hint.strip(),
+                provider="hybrid_text_hint",
+                status="ok",
+                confidence=0.95,
+                language_hint=language_hint,
+            )
+        return ASRResult(
+            text="",
+            provider="fallback_unconfigured",
+            status="asr_model_unconfigured",
+            confidence=0.0,
+            language_hint=language_hint,
+        )
+
+
+def get_asr_adapter() -> BaseASRAdapter:
+    settings = get_settings()
+    if settings.VOICE_ASR_PROVIDER in {"indic_conformer_http", "whisper_http"} and settings.VOICE_ASR_ENDPOINT:
+        return HTTPInferenceASRAdapter(
+            provider=settings.VOICE_ASR_PROVIDER,
+            endpoint=settings.VOICE_ASR_ENDPOINT,
+            timeout_seconds=settings.VOICE_ASR_TIMEOUT_SECONDS,
+        )
+    return LocalFallbackASRAdapter()

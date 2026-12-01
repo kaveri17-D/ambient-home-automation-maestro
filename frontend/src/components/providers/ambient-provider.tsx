@@ -160,7 +160,7 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
 
     function connect() {
       if (cancelled) return;
-      const ws = new WebSocket(`${WS_BASE_URL}?token=${encodeURIComponent(token ?? "")}`);
+      const ws = new WebSocket(WS_BASE_URL, ["ziva.bearer", token ?? ""]);
       wsRef.current = ws;
 
       ws.onopen = () => {

@@ -30,6 +30,13 @@ from app.schemas.domain import (
     UserLogin,
     UserRead,
     UserRegister,
+    VoiceLanguageEntry,
+    VoicePreferenceRead,
+    VoicePreferenceUpdate,
+    VoiceSessionCreate,
+    VoiceSessionRead,
+    VoiceTranscribeRequest,
+    VoiceTranscribeResponse,
 )
 
 __all__ = [
@@ -62,4 +69,11 @@ __all__ = [
     "UserLogin",
     "UserRead",
     "UserRegister",
+    "VoiceLanguageEntry",
+    "VoicePreferenceRead",
+    "VoicePreferenceUpdate",
+    "VoiceSessionCreate",
+    "VoiceSessionRead",
+    "VoiceTranscribeRequest",
+    "VoiceTranscribeResponse",
 ]

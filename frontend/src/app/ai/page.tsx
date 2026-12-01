@@ -7,6 +7,7 @@ import { VoiceCommandBar } from "@/components/maestro/voice-command-bar";
 import { useAmbient } from "@/components/providers/ambient-provider";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ZivaSpeechPanel } from "@/components/voice-assistant/ziva-speech-panel";
 import { api } from "@/lib/api";
 import type { AICommandResponse } from "@/types/ambient";
 
@@ -36,6 +37,8 @@ export default function AIPage() {
 
   return (
     <div className="space-y-6">
+      <ZivaSpeechPanel />
+
       <VoiceCommandBar
         onExecuted={() => {
           void refreshAll();

@@ -77,6 +77,19 @@ class Settings(BaseSettings):
     SIMULATOR_ENABLED_ON_STARTUP: bool = True
     SIMULATOR_TICK_SECONDS: float = 4.0
 
+    # Ziva Voice Subsystem (Stage 1 Speech Infrastructure)
+    VOICE_ENABLED: bool = True
+    VOICE_WAKE_PHRASE: str = "Hey Ziva"
+    VOICE_MODE: Literal["hybrid", "local", "cloud"] = "hybrid"
+    VOICE_ASR_PROVIDER: Literal["fallback", "indic_conformer_http", "whisper_http"] = "fallback"
+    VOICE_ASR_ENDPOINT: str = ""
+    VOICE_ASR_TIMEOUT_SECONDS: float = 12.0
+    VOICE_VAD_PROVIDER: Literal["energy", "silero"] = "energy"
+    VOICE_VAD_ENERGY_THRESHOLD: float = 0.015
+    VOICE_STORE_AUDIO_DEFAULT: bool = False
+    VOICE_MAX_AUDIO_BYTES: int = 10_485_760
+    VOICE_MAX_AUDIO_SECONDS: float = 60.0
+
     @field_validator("DATABASE_URL")
     @classmethod
     def validate_database_url(cls, value: str) -> str:
