@@ -104,6 +104,11 @@ class Settings(BaseSettings):
     VOICE_MAX_AUDIO_BYTES: int = 10_485_760
     VOICE_MAX_AUDIO_SECONDS: float = 60.0
 
+    @field_validator("HF_TOKEN")
+    @classmethod
+    def clean_hf_token(cls, value: str) -> str:
+        return value.strip().strip("'\"")
+
     @field_validator("DATABASE_URL")
     @classmethod
     def validate_database_url(cls, value: str) -> str:

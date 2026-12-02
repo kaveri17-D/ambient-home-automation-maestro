@@ -215,6 +215,12 @@ async def process_voice_chat_turn(
                 "Server audio transcription requires HF_TOKEN — enable Chrome/Edge Web Speech, "
                 "set HF_TOKEN in Vercel, or type your command below."
             )
+        elif asr_status.startswith("remote_error_"):
+            code = asr_status.replace("remote_error_", "")
+            empty_prompt = (
+                f"Hugging Face audio transcription returned HTTP {code} — check that your HF_TOKEN "
+                "has 'Make calls to Inference Providers' permission enabled, or type your command below."
+            )
         else:
             empty_prompt = (
                 "मला स्पष्ट ऐकू आले नाही — कृपया तुमची आज्ञा पुन्हा सांगा किंवा खाली टाइप करा."

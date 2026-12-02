@@ -148,6 +148,15 @@ export function startDualEngineVoiceCapture(options: DualVoiceCaptureOptions): V
           );
           return;
         }
+        if (res.asr_status.startsWith("remote_error_")) {
+          const code = res.asr_status.replace("remote_error_", "");
+          options.onError(
+            code === "401" || code === "403"
+              ? `Hugging Face Whisper ASR rejected HF_TOKEN (${code} Unauthorized) — enable "Make calls to Inference Providers" on your HF token and re-add it without quotes, or type your command below.`
+              : `Hugging Face Whisper ASR returned HTTP ${code} — try again or type your command below.`
+          );
+          return;
+        }
         if (!res.vad_speech_detected) {
           options.onError(
             "No speech detected in recorded audio (no-speech) — check your mic permissions or type your command below."

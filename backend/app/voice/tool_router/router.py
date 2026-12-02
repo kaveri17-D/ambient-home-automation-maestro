@@ -360,7 +360,9 @@ async def route_smart_home_tools(
     # ------------------------------------------------------------------
     matched_room = _match_room(lower, tokens, rooms)
     matched_types = {
-        dtype for dtype, kws in DEVICE_TYPE_KEYWORDS.items() if any(kw in lower for kw in kws)
+        dtype
+        for dtype, kws in DEVICE_TYPE_KEYWORDS.items()
+        if any(re.search(rf"\b{re.escape(kw)}\b", lower) for kw in kws)
     }
 
     if _is_question(lower, raw_utterance, tokens) and not any(

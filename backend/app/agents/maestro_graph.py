@@ -128,6 +128,9 @@ def _deterministic_plan(
                     actions.append({"device_id": d["id"], "is_on": True, "state_payload": {"brightness": 75}})
             return actions, "Morning Wakeup scene: opened curtains and brought lights to 75%."
 
+    if intent not in {"device_control", "scene_plan"}:
+        return [], ""
+
     # Match room & device keywords
     matched_room_ids = {r["id"] for r in rooms if r["name"].lower() in lower}
     target_on: bool | None = None
@@ -152,7 +155,9 @@ def _deterministic_plan(
         "thermostat": ("thermostat",),
     }
     matched_types = {
-        dtype for dtype, kws in type_keywords.items() if any(kw in lower for kw in kws)
+        dtype
+        for dtype, kws in type_keywords.items()
+        if any(re.search(rf"\b{re.escape(kw)}\b", lower) for kw in kws)
     }
 
     for dev in devices:

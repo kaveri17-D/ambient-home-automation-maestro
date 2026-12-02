@@ -572,16 +572,25 @@ def test_hf_asr_adapter_and_ogg_audio_validation(
         get_settings.cache_clear()
 
     # Without HF_TOKEN, silent WebM audio returns clear asr_model_unconfigured diagnostic
-    token = _login(stage4_client)
-    headers = {"Authorization": f"Bearer {token}"}
-    webm_b64 = base64.b64encode(b"\x1a\x45\xdf\xa3" + b"\x00" * 64).decode("ascii")
-    res = stage4_client.post(
-        "/api/v1/voice/chat",
-        json={"audio_base64": webm_b64, "audio_format": "webm", "include_tts": False},
-        headers=headers,
-    )
-    assert res.status_code == 200
-    body = res.json()
-    assert body["intent"] == "empty_transcript"
-    assert body["resolved_context"]["asr_status"] == "asr_model_unconfigured"
-    assert "HF_TOKEN" in body["assistant_reply"]
+    monkeypatch.setenv("HF_TOKEN", "")
+    get_settings.cache_clear()
+    try:
+        token = _login(stage4_client)
+        headers = {"Authorization": f"Bearer {token}"}
+        webm_b64 = base64.b64encode(b"\x1a\x45\xdf\xa3" + b"\x00" * 64).decode("ascii")
+        res = stage4_client.post(
+            "/api/v1/voice/chat",
+            json={"audio_base64": webm_b64, "audio_format": "webm", "include_tts": False},
+            headers=headers,
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["intent"] == "empty_transcript"
+        assert body["resolved_context"]["asr_status"] == "asr_model_unconfigured"
+        assert "HF_TOKEN" in body["assistant_reply"]
+
+        # Word-boundary device keyword matching: "fact" must NOT trigger "ac"
+        r_fact = _chat(stage4_client, headers, "Tell me a fun fact about smart homes")
+        assert r_fact["actions_executed"] == []
+    finally:
+        get_settings.cache_clear()

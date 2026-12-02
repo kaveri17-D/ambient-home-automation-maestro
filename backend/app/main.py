@@ -74,6 +74,11 @@ app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 async def health_check() -> dict[str, Any]:
     db_ok = check_database_health()
     redis_ok = await redis_manager.ping()
+    effective_asr = (
+        "huggingface_router"
+        if (settings.HF_TOKEN.strip() and settings.VOICE_ASR_PROVIDER in {"huggingface_router", "fallback"})
+        else settings.VOICE_ASR_PROVIDER
+    )
     return {
         "status": "ok" if db_ok else "degraded",
         "environment": settings.ENVIRONMENT,
@@ -84,7 +89,7 @@ async def health_check() -> dict[str, Any]:
             "simulator": "running" if iot_simulator.is_enabled else "stopped",
             "ai_gemini": "configured" if settings.gemini_configured else "fallback_deterministic",
             "ziva_voice": settings.VOICE_MODE if settings.VOICE_ENABLED else "disabled",
-            "ziva_asr": settings.VOICE_ASR_PROVIDER,
+            "ziva_asr": effective_asr,
         },
         "websocket_clients": ws_manager.active_count,
         "voice_websocket_clients": voice_ws_manager.active_count,

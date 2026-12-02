@@ -102,6 +102,20 @@ class HTTPInferenceASRAdapter(BaseASRAdapter):
                     confidence=float(body.get("confidence", 0.9)),
                     language_hint=body.get("language") or language_hint,
                 )
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            logger.warning("Remote ASR (%s) HTTP %s (%s); falling back.", self.provider, code, exc)
+            if text_hint and text_hint.strip():
+                return await LocalFallbackASRAdapter().transcribe(
+                    frame, language_hint=language_hint, text_hint=text_hint
+                )
+            return ASRResult(
+                text="",
+                provider=self.provider,
+                status=f"remote_error_{code}",
+                confidence=0.0,
+                language_hint=language_hint,
+            )
         except Exception as exc:
             logger.warning("Remote ASR (%s) unavailable (%s); falling back.", self.provider, exc)
             return await LocalFallbackASRAdapter().transcribe(
