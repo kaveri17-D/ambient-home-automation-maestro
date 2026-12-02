@@ -207,6 +207,37 @@ async def process_voice_chat_turn(
         pref.preferred_language if pref.preferred_language != "auto" else detected_language
     )
 
+    if not raw_utterance.strip():
+        empty_prompt = (
+            "मला स्पष्ट ऐकू आले नाही — कृपया तुमची आज्ञा पुन्हा सांगा किंवा खाली टाइप करा."
+            if response_language in {"mr-IN", "mr-en"}
+            else "मुझे स्पष्ट सुनाई नहीं दिया — कृपया दोबारा बोलें या नीचे टाइप करें।"
+            if response_language in {"hi-IN", "hi-en"}
+            else "I didn't catch any speech — please repeat your command or type it below."
+        )
+        return {
+            "session_uuid": session.session_uuid,
+            "turn_id": 0,
+            "user_utterance": "",
+            "normalized_utterance": "",
+            "detected_language": detected_language,
+            "response_language": response_language,
+            "code_switched": False,
+            "wake_word_detected": False,
+            "intent": "empty_transcript",
+            "resolved_context": {},
+            "actions_executed": [],
+            "assistant_reply": empty_prompt,
+            "llm_provider": "ziva_asr_guard",
+            "used_remote_llm": False,
+            "tts_provider": "none",
+            "tts_audio_base64": None,
+            "tts_mime_type": None,
+            "audio_retained": False,
+            "latency_ms": int((time.perf_counter() - t0) * 1000),
+            "created_at": datetime.now(UTC),
+        }
+
     # Step 2: Load strictly user-owned rooms, devices & recent session turns
     rooms = list(db.scalars(select(Room).where(Room.user_id == user_id)))
     room_map = {r.id: r for r in rooms}

@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from typing import Any
 
 WAKE_PATTERNS = [
-    r"^(?:hey|hi|ok|okay|arre|arey|oye|ae|a)?\s*(?:ziva|zeva|jiva|jeeva)(?=$|[\s,:\-।?!.])[\s,:\-।?!.]*",
-    r"^(?:अरे|ए|हे)?\s*(?:ज़ीवा|झिवा|जीवा|जिवा|ज़िवा)(?=$|[\s,:\-।?!.])[\s,:\-।?!.]*",
+    r"^(?:hello|hey|hi|ok|okay|arre|arey|oye|ae|a)?\s*(?:ziva|zeva|jiva|jeeva)(?=$|[\s,:\-।?!.])[\s,:\-।?!.]*",
+    r"^(?:नमस्ते|हाय|हेलो|अरे|ए|हे)?\s*(?:ज़ीवा|झिवा|जीवा|जिवा|ज़िवा)(?=$|[\s,:\-।?!.])[\s,:\-।?!.]*",
 ]
 
 MARATHI_DEVANAGARI_MARKERS = {

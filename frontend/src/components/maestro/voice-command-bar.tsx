@@ -20,8 +20,13 @@ const QUICK_PROMPTS = [
 interface SpeechRecognitionInstance {
   lang: string;
   interimResults: boolean;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
+  onresult: ((event: {
+    results: ArrayLike<{
+      isFinal?: boolean;
+      0?: { transcript?: string };
+    }>;
+  }) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
@@ -62,18 +67,45 @@ export function VoiceCommandBar({ onExecuted }: { onExecuted?: (res: AICommandRe
       return;
     }
     const recognition = new Rec();
-    recognition.lang = "en-US";
-    recognition.interimResults = false;
+    recognition.lang = "en-IN";
+    recognition.interimResults = true;
+    setErr(null);
     setListening(true);
+    let latest = "";
+    let submitted = false;
     recognition.onresult = (event) => {
-      const transcript = event.results[0]?.[0]?.transcript;
-      if (transcript) {
-        setCommand(transcript);
-        void runCommand(transcript, "voice");
+      let combined = "";
+      let isFinal = false;
+      for (let i = 0; i < event.results.length; i++) {
+        combined += event.results[i]?.[0]?.transcript || "";
+        if (event.results[i]?.isFinal) isFinal = true;
+      }
+      latest = combined.trim();
+      setCommand(latest);
+      if (isFinal && latest && !submitted) {
+        submitted = true;
+        setListening(false);
+        recognition.stop();
+        void runCommand(latest, "voice");
       }
     };
-    recognition.onerror = () => setListening(false);
-    recognition.onend = () => setListening(false);
+    recognition.onerror = (event) => {
+      setListening(false);
+      if (event?.error === "no-speech") {
+        setErr("No speech detected — check your mic permissions or type your command below.");
+      } else if (event?.error === "not-allowed") {
+        setErr("Microphone permission denied — allow mic access or type your command below.");
+      }
+    };
+    recognition.onend = () => {
+      setListening(false);
+      if (latest && !submitted) {
+        submitted = true;
+        void runCommand(latest, "voice");
+      } else if (!latest && !submitted) {
+        setErr((prev) => prev || "No speech detected — check your mic permissions or type your command below.");
+      }
+    };
     recognition.start();
   };
 

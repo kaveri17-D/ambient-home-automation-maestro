@@ -434,3 +434,111 @@ def test_vercel_serverless_config_and_tts_fallback(monkeypatch: pytest.MonkeyPat
         assert isinstance(adapter, TextOnlyFallbackTTSAdapter)
     finally:
         get_settings.cache_clear()
+
+
+def test_plural_lights_wake_words_and_empty_transcript_guard(stage4_client: TestClient) -> None:
+    import base64
+    import io
+    import wave
+
+    token = _login(stage4_client)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 1. "hi ziva turn on the lights" strips wake phrase and routes to light category (clarification, not status_query)
+    r_hi_lights = _chat(stage4_client, headers, "hi ziva turn on the lights")
+    assert r_hi_lights["wake_word_detected"] is True
+    assert r_hi_lights["intent"] == "clarification_required"
+    r_room = _chat(stage4_client, headers, "living room", session_uuid=r_hi_lights["session_uuid"])
+    assert r_room["intent"] == "device_control"
+    assert r_room["actions_executed"][0]["device_name"] == "Living Ambient Light"
+    assert r_room["actions_executed"][0]["is_on"] is True
+
+    # 2. "lights on" & "turn off the lights" route to light category cleanly
+    r_lights_on = _chat(stage4_client, headers, "lights on")
+    assert r_lights_on["intent"] == "clarification_required"
+    r_lights_off = _chat(stage4_client, headers, "turn off the lights")
+    assert r_lights_off["intent"] == "clarification_required"
+    r_off_living = _chat(stage4_client, headers, "living room", session_uuid=r_lights_off["session_uuid"])
+    assert r_off_living["actions_executed"][0]["device_name"] == "Living Ambient Light"
+    assert r_off_living["actions_executed"][0]["is_on"] is False
+
+    # 3. Hindi & Marathi plural/category commands without "all"
+    r_hi = _chat(stage4_client, headers, "बत्ती चालू कर दो")
+    assert r_hi["detected_language"] == "hi-IN"
+    assert r_hi["intent"] == "clarification_required"
+
+    r_mr = _chat(stage4_client, headers, "दिवे चालू कर")
+    assert r_mr["detected_language"] == "mr-IN"
+    assert r_mr["intent"] == "clarification_required"
+
+    # 4. Silent WAV without text_hint -> polite empty_transcript guard (never status_query)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(b"\x00\x00" * 3200)
+    silent_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    r_silent = stage4_client.post(
+        "/api/v1/voice/chat",
+        json={"audio_base64": silent_b64, "audio_format": "wav", "sample_rate": 16000, "include_tts": False},
+        headers=headers,
+    )
+    assert r_silent.status_code == 200, r_silent.text
+    b_silent = r_silent.json()
+    assert b_silent["intent"] == "empty_transcript"
+    assert b_silent["llm_provider"] == "ziva_asr_guard"
+    assert b_silent["actions_executed"] == []
+
+    # 5. Empty text frame over /ws/voice emits voice_error cleanly
+    with stage4_client.websocket_connect("/ws/voice", subprotocols=["ziva.bearer", token]) as ws:
+        assert ws.receive_json()["type"] == "voice_session_ready"
+        ws.send_json({"type": "chat_utterance", "text": "   ", "include_tts": False})
+        err_frame = ws.receive_json()
+        assert err_frame["type"] == "voice_error"
+        assert "No speech detected" in err_frame["data"]["detail"]
+
+
+def test_huggingface_router_llm_adapter_selection_and_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from app.core.config import get_settings
+    from app.voice.llm.llm_adapter import RemoteEndpointVoiceLLMAdapter, get_voice_llm_adapter
+
+    monkeypatch.setenv("GEMINI_API_KEY", "")
+    monkeypatch.setenv("VOICE_LLM_ENDPOINT", "")
+    monkeypatch.setenv("HF_TOKEN", "hf_dummy_test_token")
+    monkeypatch.setenv("VOICE_LLM_PROVIDER", "huggingface_http")
+    get_settings.cache_clear()
+    try:
+        adapter = get_voice_llm_adapter()
+        assert isinstance(adapter, RemoteEndpointVoiceLLMAdapter)
+        assert adapter.provider == "huggingface_http"
+        assert adapter.endpoint == "https://router.huggingface.co/v1/chat/completions"
+
+        # Invalid endpoint triggers clean deterministic fallback
+        bad_adapter = RemoteEndpointVoiceLLMAdapter(
+            endpoint="http://127.0.0.1:59997/v1/chat/completions",
+            model=adapter.model,
+            bearer_token="hf_dummy_test_token",
+            provider="huggingface_http",
+        )
+        res = asyncio.run(
+            bad_adapter.generate_turn(
+                user_utterance="Hey Ziva, how is the weather?",
+                normalized_utterance="how is the weather?",
+                response_language="en-IN",
+                code_switched=False,
+                rooms=[],
+                devices=[],
+                context_state={},
+                recent_turns=[],
+                weather={"temperature_c": 26.5, "condition": "Clear", "humidity_pct": 50},
+                resolved_context={},
+            )
+        )
+        assert res.provider == "deterministic_fallback"
+        assert res.used_remote_llm is False
+        assert "26.5" in res.reply_text
+    finally:
+        get_settings.cache_clear()

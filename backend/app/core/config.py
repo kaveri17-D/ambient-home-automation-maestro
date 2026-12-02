@@ -93,7 +93,7 @@ class Settings(BaseSettings):
     VOICE_ASR_TIMEOUT_SECONDS: float = 12.0
     VOICE_LLM_PROVIDER: Literal["auto", "gemini", "huggingface_http", "endpoint", "fallback"] = "auto"
     VOICE_LLM_ENDPOINT: str = ""
-    VOICE_LLM_MODEL: str = "Qwen/Qwen3-4B-Instruct-2507"
+    VOICE_LLM_MODEL: str = "Qwen/Qwen2.5-7B-Instruct"
     VOICE_TTS_PROVIDER: Literal["auto", "http", "espeak", "none"] = "auto"
     VOICE_TTS_ENDPOINT: str = ""
     HF_TOKEN: str = ""

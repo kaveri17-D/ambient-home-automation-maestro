@@ -22,34 +22,20 @@ import { ZivaOrb } from "@/components/voice-assistant/ziva-orb";
 import { api, getStoredToken, getVoiceWsUrl } from "@/lib/api";
 import type { VoiceChatResult, VoiceLanguageEntry, VoicePreference } from "@/types/ambient";
 
-function encodeWavFromFloat32(samples: Float32Array, sampleRate: number): string {
-  const buffer = new ArrayBuffer(44 + samples.length * 2);
-  const view = new DataView(buffer);
-  const writeStr = (offset: number, s: string) => {
-    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
-  };
-  writeStr(0, "RIFF");
-  view.setUint32(4, 36 + samples.length * 2, true);
-  writeStr(8, "WAVE");
-  writeStr(12, "fmt ");
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeStr(36, "data");
-  view.setUint32(40, samples.length * 2, true);
-  let offset = 44;
-  for (let i = 0; i < samples.length; i++, offset += 2) {
-    const clamped = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
-  }
-  const bytes = new Uint8Array(buffer);
-  let binary = "";
-  for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
-  return btoa(binary);
+interface BrowserSpeechRecognition {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: {
+    results: ArrayLike<{
+      isFinal?: boolean;
+      0?: { transcript?: string };
+    }>;
+  }) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
 }
 
 const QUICK_CHIPS = [
@@ -60,6 +46,31 @@ const QUICK_CHIPS = [
   { label: "हॉल का तापमान क्या है?", icon: Thermometer },
   { label: "कोणते दिवे चालू आहेत?", icon: Lightbulb },
 ];
+
+function resolveRecognitionLang(preferred?: string): string {
+  if (preferred === "hi-IN") return "hi-IN";
+  if (preferred === "mr-IN") return "mr-IN";
+  return "en-IN";
+}
+
+function speakWithBrowserTts(text: string, language: string): void {
+  if (typeof window === "undefined" || !("speechSynthesis" in window) || !text.trim()) {
+    return;
+  }
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang =
+      language === "hi-IN" || language === "hi-en"
+        ? "hi-IN"
+        : language === "mr-IN" || language === "mr-en"
+        ? "mr-IN"
+        : "en-IN";
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    // ignore speechSynthesis errors in muted/headless environments
+  }
+}
 
 export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () => void }) {
   const { user } = useAmbient();
@@ -74,9 +85,9 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
   const [err, setErr] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const chunksRef = useRef<Float32Array[]>([]);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const transcriptRef = useRef<string>("");
+  const submittedFromMicRef = useRef<boolean>(false);
   const onActionRef = useRef(onActionExecuted);
   onActionRef.current = onActionExecuted;
 
@@ -132,6 +143,9 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
             if (reply.actions_executed.length > 0) {
               onActionRef.current?.();
             }
+            if (reply.tts_audio_base64) {
+              playTtsAudio(reply.tts_audio_base64, reply.tts_mime_type || "audio/wav");
+            }
           } else if (msg.type === "voice_error") {
             setErr(String((msg.data as { detail?: string })?.detail || "Voice error"));
             setSending(false);
@@ -146,6 +160,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
     return () => {
       cancelled = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      recognitionRef.current?.stop();
       wsRef.current?.close();
     };
   }, []);
@@ -159,6 +174,14 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
     }
   };
 
+  const handlePlayReply = (turn: VoiceChatResult) => {
+    if (turn.tts_audio_base64) {
+      playTtsAudio(turn.tts_audio_base64, turn.tts_mime_type || "audio/wav");
+      return;
+    }
+    speakWithBrowserTts(turn.assistant_reply, turn.response_language || turn.detected_language);
+  };
+
   const updatePref = async (patch: Partial<VoicePreference>) => {
     try {
       const updated = await api.updateVoicePreferences(patch);
@@ -170,7 +193,10 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
 
   const sendUtterance = async (text: string) => {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      setErr("No speech detected — check your mic permissions or type your command below.");
+      return;
+    }
     setErr(null);
     setSending(true);
     setSampleInput("");
@@ -210,80 +236,81 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
     }
   };
 
-  const startMicCapture = async () => {
+  const startMicCapture = () => {
     setErr(null);
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setErr("Microphone capture unsupported in this browser. Use text input below.");
+    const win = window as unknown as {
+      SpeechRecognition?: new () => BrowserSpeechRecognition;
+      webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
+    };
+    const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Rec) {
+      setErr("Browser Speech Recognition unavailable here — type your command below.");
       return;
     }
+
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      const ctx = new AudioContext({ sampleRate: 16000 });
-      audioCtxRef.current = ctx;
-      const source = ctx.createMediaStreamSource(stream);
-      const processor = ctx.createScriptProcessor(4096, 1, 1);
-      chunksRef.current = [];
-      processor.onaudioprocess = (e) => {
-        const input = e.inputBuffer.getChannelData(0);
-        chunksRef.current.push(new Float32Array(input));
-      };
-      source.connect(processor);
-      processor.connect(ctx.destination);
+      const recognition = new Rec();
+      recognition.lang = resolveRecognitionLang(prefs?.preferred_language);
+      recognition.continuous = false;
+      recognition.interimResults = true;
+      transcriptRef.current = "";
+      submittedFromMicRef.current = false;
+      recognitionRef.current = recognition;
       setRecording(true);
+
+      recognition.onresult = (event) => {
+        let combined = "";
+        let hasFinal = false;
+        for (let i = 0; i < event.results.length; i++) {
+          const item = event.results[i];
+          const chunk = item?.[0]?.transcript || "";
+          combined += chunk;
+          if (item?.isFinal) hasFinal = true;
+        }
+        const cleaned = combined.trim();
+        transcriptRef.current = cleaned;
+        setSampleInput(cleaned);
+        if (hasFinal && cleaned && !submittedFromMicRef.current) {
+          submittedFromMicRef.current = true;
+          setRecording(false);
+          recognition.stop();
+          void sendUtterance(cleaned);
+        }
+      };
+
+      recognition.onerror = (event) => {
+        setRecording(false);
+        const code = event?.error || "";
+        if (code === "not-allowed" || code === "service-not-allowed") {
+          setErr("Microphone permission denied — allow mic access or type your command below.");
+        } else if (code === "no-speech") {
+          setErr("No speech detected — check your mic permissions or type your command below.");
+        } else if (code !== "aborted") {
+          setErr("Voice capture failed — check your mic or type your command below.");
+        }
+      };
+
+      recognition.onend = () => {
+        setRecording(false);
+        const pending = transcriptRef.current.trim();
+        if (pending && !submittedFromMicRef.current) {
+          submittedFromMicRef.current = true;
+          void sendUtterance(pending);
+        } else if (!pending && !submittedFromMicRef.current) {
+          setErr((prev) => prev || "No speech detected — check your mic permissions or type your command below.");
+        }
+      };
+
+      recognition.start();
     } catch {
-      setErr("Microphone permission denied or unavailable. Text chat works as an instant fallback.");
+      setRecording(false);
+      setErr("Microphone unavailable — check your mic permissions or type your command below.");
     }
   };
 
-  const stopMicCapture = async () => {
+  const stopMicCapture = () => {
     setRecording(false);
-    const sampleRate = audioCtxRef.current?.sampleRate || 16000;
-    streamRef.current?.getTracks().forEach((t) => t.stop());
-    await audioCtxRef.current?.close();
-    const totalLen = chunksRef.current.reduce((acc, c) => acc + c.length, 0);
-    const merged = new Float32Array(totalLen);
-    let offset = 0;
-    for (const chunk of chunksRef.current) {
-      merged.set(chunk, offset);
-      offset += chunk.length;
-    }
-    if (merged.length === 0) return;
-
-    const wavB64 = encodeWavFromFloat32(merged, sampleRate);
-    setSending(true);
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(
-        JSON.stringify({
-          type: "chat_utterance",
-          session_uuid: sessionUuid,
-          audio_base64: wavB64,
-          audio_format: "wav",
-          sample_rate: sampleRate,
-          channels: 1,
-          language_hint: prefs?.preferred_language || "auto",
-          include_tts: true,
-        })
-      );
-    } else {
-      try {
-        const res = await api.chatVoice({
-          session_uuid: sessionUuid,
-          audio_base64: wavB64,
-          audio_format: "wav",
-          sample_rate: sampleRate,
-          language_hint: prefs?.preferred_language || "auto",
-          include_tts: true,
-        });
-        setSessionUuid(res.session_uuid);
-        setTurns((prev) => [...prev, res]);
-        if (res.actions_executed.length > 0) onActionRef.current?.();
-      } catch (e) {
-        setErr(e instanceof Error ? e.message : "Audio submission failed");
-      } finally {
-        setSending(false);
-      }
-    }
+    recognitionRef.current?.stop();
   };
 
   const handleNewSession = () => {
@@ -308,7 +335,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
 
   return (
     <div className="ambient-ai-canvas ambient-starfield relative overflow-hidden rounded-3xl border border-indigo-300/20 p-5 shadow-2xl shadow-black/60 sm:p-7">
-      {/* Mockup 1 & 3 Top Studio Bar */}
+      {/* Top Studio Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex items-center gap-2.5 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-1.5 backdrop-blur-md">
           <ZivaOrb size="sm" active={recording || sending} />
@@ -341,7 +368,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
         </div>
       </div>
 
-      {/* Centered Orb + Gradient Greeting (Mockup 1 & 3 Hero) */}
+      {/* Centered Orb + Gradient Greeting */}
       <div className="mt-6 flex flex-col items-center text-center">
         <ZivaOrb size={turns.length === 0 ? "lg" : "md"} active={recording || sending} />
 
@@ -388,7 +415,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
         </div>
       )}
 
-      {/* Active Conversation Turns (Mockup 3 Frosted Cards) */}
+      {/* Active Conversation Turns */}
       {turns.length > 0 && (
         <div className="mx-auto mt-6 max-h-96 max-w-3xl space-y-3 overflow-y-auto pr-1 text-xs">
           {turns.map((turn) => (
@@ -444,18 +471,15 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
                     <ZivaOrb size="sm" />
                     Ziva
                   </span>
-                  {turn.tts_audio_base64 && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() =>
-                        playTtsAudio(turn.tts_audio_base64!, turn.tts_mime_type || "audio/wav")
-                      }
-                    >
-                      <Volume2 className="h-3.5 w-3.5" />
-                      Play ({turn.tts_provider})
-                    </Button>
-                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handlePlayReply(turn)}
+                    title="Speak Ziva response"
+                  >
+                    <Volume2 className="h-3.5 w-3.5" />
+                    {turn.tts_audio_base64 ? `Play (${turn.tts_provider})` : "Speak"}
+                  </Button>
                 </div>
                 <p className="text-sm leading-relaxed text-slate-100">{turn.assistant_reply}</p>
               </div>
@@ -484,7 +508,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
         </div>
       )}
 
-      {/* Glassmorphic Prompt Composer (Mockup 1) */}
+      {/* Glassmorphic Prompt Composer */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -495,7 +519,11 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
         <input
           value={sampleInput}
           onChange={(e) => setSampleInput(e.target.value)}
-          placeholder='Try "Hey Ziva, dim living room light to 30%" or "एसी 22 डिग्री पर कर दो"...'
+          placeholder={
+            recording
+              ? "Listening... speak now"
+              : 'Try "Hey Ziva, dim living room light to 30%" or "एसी 22 डिग्री पर कर दो"...'
+          }
           disabled={sending}
           className="w-full bg-transparent px-2 py-1.5 text-sm text-white placeholder:text-slate-400 focus:outline-none disabled:opacity-50"
         />
@@ -503,15 +531,15 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
         <div className="mt-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-[11px] text-slate-400">
             <Languages className="h-3.5 w-3.5 text-sky-400" />
-            <span>Multilingual + Coreference</span>
+            <span>{recording ? "Listening via Web Speech API..." : "Multilingual + Coreference"}</span>
           </div>
 
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={recording ? () => void stopMicCapture() : () => void startMicCapture()}
-              title={recording ? "Stop & Stream Audio" : "Stream Mic Audio"}
-              aria-label={recording ? "Stop & Stream Audio" : "Stream Mic Audio"}
+              onClick={recording ? stopMicCapture : startMicCapture}
+              title={recording ? "Stop listening" : "Speak command"}
+              aria-label={recording ? "Stop listening" : "Speak command"}
               className={`flex h-10 w-10 items-center justify-center rounded-full border transition ${
                 recording
                   ? "border-rose-400 bg-rose-500 text-white shadow-[0_0_20px_rgba(244,63,94,0.6)]"
@@ -535,9 +563,16 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
         </div>
       </form>
 
-      {err && <p className="mt-3 text-center text-xs text-rose-400">{err}</p>}
+      {err && (
+        <div
+          role="alert"
+          className="mx-auto mt-3 max-w-3xl rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-center text-xs text-rose-200"
+        >
+          {err}
+        </div>
+      )}
 
-      {/* Quick-Action Category Pills (Mockup 1) */}
+      {/* Quick-Action Category Pills */}
       <div className="mx-auto mt-4 flex max-w-3xl flex-wrap items-center justify-center gap-2">
         {QUICK_CHIPS.map((chip) => {
           const Icon = chip.icon;

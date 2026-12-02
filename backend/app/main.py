@@ -259,6 +259,16 @@ async def voice_websocket(
                     await voice_ws_manager.send_to_user(user.id, "voice_error", {"detail": str(exc)})
             elif msg_type == "chat_utterance":
                 try:
+                    raw_ws_text = msg.get("text")
+                    if not msg.get("audio_base64") and (
+                        not isinstance(raw_ws_text, str) or not raw_ws_text.strip()
+                    ):
+                        await voice_ws_manager.send_to_user(
+                            user.id,
+                            "voice_error",
+                            {"detail": "No speech detected — say something or type a command below."},
+                        )
+                        continue
                     if "session_uuid" in msg and msg.get("session_uuid") is None:
                         session = create_or_resume_session(db, user_id=user.id)
                         active_session_uuid = session.session_uuid

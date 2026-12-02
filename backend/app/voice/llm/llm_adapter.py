@@ -334,6 +334,7 @@ class RemoteEndpointVoiceLLMAdapter(BaseVoiceLLMAdapter):
                             "normalized": normalized_utterance,
                             "resolved_context": resolved_context,
                             "recent_turns": recent_turns[-3:],
+                            "rooms": rooms,
                             "devices": devices,
                             "weather": weather,
                         }
@@ -349,7 +350,20 @@ class RemoteEndpointVoiceLLMAdapter(BaseVoiceLLMAdapter):
                 content = data["choices"][0]["message"]["content"]
                 parsed = _parse_llm_json(str(content))
                 if parsed and isinstance(parsed.get("reply_text"), str):
-                    actions = parsed.get("actions") if isinstance(parsed.get("actions"), list) else []
+                    raw_actions = parsed.get("actions") if isinstance(parsed.get("actions"), list) else []
+                    actions: list[dict[str, Any]] = []
+                    for act in raw_actions:
+                        if isinstance(act, dict) and "device_id" in act:
+                            try:
+                                actions.append(
+                                    {
+                                        "device_id": int(act["device_id"]),
+                                        "is_on": bool(act.get("is_on", True)),
+                                        "state_payload": dict(act.get("state_payload") or {}),
+                                    }
+                                )
+                            except (TypeError, ValueError):
+                                continue
                     return MultilingualLLMResult(
                         reply_text=str(parsed["reply_text"]).strip(),
                         intent=str(parsed.get("intent", "general")),

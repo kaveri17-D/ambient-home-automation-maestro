@@ -75,6 +75,11 @@ def _extract_parameters(lower: str, raw_lower: str) -> tuple[dict[str, Any], boo
         target_on = False
     elif "lock" in lower and "status" not in lower and "?" not in raw_lower:
         target_on = True
+    elif not _is_question(lower, raw_lower, set(re.findall(r"[\w\u0900-\u097F]+", lower))):
+        if re.search(r"(?:^|\s)off(?=$|[\s,।?!.])", lower):
+            target_on = False
+        elif re.search(r"(?:^|\s)on(?=$|[\s,।?!.])", lower):
+            target_on = True
 
     brightness_match = re.search(r"(\d{1,3})\s*%", lower)
     if brightness_match:
