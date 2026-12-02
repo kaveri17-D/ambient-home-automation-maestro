@@ -20,23 +20,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ZivaOrb } from "@/components/voice-assistant/ziva-orb";
 import { api, getStoredToken, getVoiceWsUrl } from "@/lib/api";
+import {
+  startDualEngineVoiceCapture,
+  type VoiceCaptureHandle,
+  type VoiceCapturePhase,
+} from "@/lib/voice-capture";
 import type { VoiceChatResult, VoiceLanguageEntry, VoicePreference } from "@/types/ambient";
-
-interface BrowserSpeechRecognition {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((event: {
-    results: ArrayLike<{
-      isFinal?: boolean;
-      0?: { transcript?: string };
-    }>;
-  }) => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
 
 const QUICK_CHIPS = [
   { label: "dim living room light to 30%", icon: Lightbulb },
@@ -78,16 +67,16 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
   const [languages, setLanguages] = useState<VoiceLanguageEntry[]>([]);
   const [wsOpen, setWsOpen] = useState(false);
   const [sessionUuid, setSessionUuid] = useState<string | null>(null);
-  const [recording, setRecording] = useState(false);
+  const [capturePhase, setCapturePhase] = useState<VoiceCapturePhase>("idle");
   const [sending, setSending] = useState(false);
   const [sampleInput, setSampleInput] = useState("");
   const [turns, setTurns] = useState<VoiceChatResult[]>([]);
   const [err, setErr] = useState<string | null>(null);
 
+  const recording = capturePhase === "speech_api" || capturePhase === "media_recorder";
+
   const wsRef = useRef<WebSocket | null>(null);
-  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
-  const transcriptRef = useRef<string>("");
-  const submittedFromMicRef = useRef<boolean>(false);
+  const captureRef = useRef<VoiceCaptureHandle | null>(null);
   const onActionRef = useRef(onActionExecuted);
   onActionRef.current = onActionExecuted;
 
@@ -160,7 +149,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
     return () => {
       cancelled = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);
-      recognitionRef.current?.stop();
+      captureRef.current?.stop();
       wsRef.current?.close();
     };
   }, []);
@@ -238,79 +227,22 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
 
   const startMicCapture = () => {
     setErr(null);
-    const win = window as unknown as {
-      SpeechRecognition?: new () => BrowserSpeechRecognition;
-      webkitSpeechRecognition?: new () => BrowserSpeechRecognition;
-    };
-    const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!Rec) {
-      setErr("Browser Speech Recognition unavailable here — type your command below.");
-      return;
-    }
-
-    try {
-      const recognition = new Rec();
-      recognition.lang = resolveRecognitionLang(prefs?.preferred_language);
-      recognition.continuous = false;
-      recognition.interimResults = true;
-      transcriptRef.current = "";
-      submittedFromMicRef.current = false;
-      recognitionRef.current = recognition;
-      setRecording(true);
-
-      recognition.onresult = (event) => {
-        let combined = "";
-        let hasFinal = false;
-        for (let i = 0; i < event.results.length; i++) {
-          const item = event.results[i];
-          const chunk = item?.[0]?.transcript || "";
-          combined += chunk;
-          if (item?.isFinal) hasFinal = true;
-        }
-        const cleaned = combined.trim();
-        transcriptRef.current = cleaned;
-        setSampleInput(cleaned);
-        if (hasFinal && cleaned && !submittedFromMicRef.current) {
-          submittedFromMicRef.current = true;
-          setRecording(false);
-          recognition.stop();
-          void sendUtterance(cleaned);
-        }
-      };
-
-      recognition.onerror = (event) => {
-        setRecording(false);
-        const code = event?.error || "";
-        if (code === "not-allowed" || code === "service-not-allowed") {
-          setErr("Microphone permission denied — allow mic access or type your command below.");
-        } else if (code === "no-speech") {
-          setErr("No speech detected — check your mic permissions or type your command below.");
-        } else if (code !== "aborted") {
-          setErr("Voice capture failed — check your mic or type your command below.");
-        }
-      };
-
-      recognition.onend = () => {
-        setRecording(false);
-        const pending = transcriptRef.current.trim();
-        if (pending && !submittedFromMicRef.current) {
-          submittedFromMicRef.current = true;
-          void sendUtterance(pending);
-        } else if (!pending && !submittedFromMicRef.current) {
-          setErr((prev) => prev || "No speech detected — check your mic permissions or type your command below.");
-        }
-      };
-
-      recognition.start();
-    } catch {
-      setRecording(false);
-      setErr("Microphone unavailable — check your mic permissions or type your command below.");
-    }
+    captureRef.current = startDualEngineVoiceCapture({
+      lang: resolveRecognitionLang(prefs?.preferred_language),
+      sessionUuid,
+      languageHint: prefs?.preferred_language || "auto",
+      onPhaseChange: setCapturePhase,
+      onInterimTranscript: (txt) => setSampleInput(txt),
+      onFinalTranscript: (txt) => {
+        setSampleInput(txt);
+        void sendUtterance(txt);
+      },
+      onError: (msg) => setErr(msg),
+    });
   };
 
   const stopMicCapture = () => {
-    setRecording(false);
-    recognitionRef.current?.stop();
+    captureRef.current?.stop();
   };
 
   const handleNewSession = () => {
@@ -520,29 +452,42 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
           value={sampleInput}
           onChange={(e) => setSampleInput(e.target.value)}
           placeholder={
-            recording
+            capturePhase === "media_recorder"
+              ? "Recording fallback audio... speak now, then click Stop"
+              : capturePhase === "transcribing"
+              ? "Transcribing recorded audio..."
+              : recording
               ? "Listening... speak now"
               : 'Try "Hey Ziva, dim living room light to 30%" or "एसी 22 डिग्री पर कर दो"...'
           }
-          disabled={sending}
+          disabled={sending || capturePhase === "transcribing"}
           className="w-full bg-transparent px-2 py-1.5 text-sm text-white placeholder:text-slate-400 focus:outline-none disabled:opacity-50"
         />
 
         <div className="mt-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-[11px] text-slate-400">
             <Languages className="h-3.5 w-3.5 text-sky-400" />
-            <span>{recording ? "Listening via Web Speech API..." : "Multilingual + Coreference"}</span>
+            <span>
+              {capturePhase === "media_recorder"
+                ? "Recording audio fallback (click Stop & Send)..."
+                : capturePhase === "transcribing"
+                ? "Transcribing recorded audio..."
+                : recording
+                ? "Listening... Speak now"
+                : "Multilingual + Coreference"}
+            </span>
           </div>
 
           <div className="flex items-center gap-2.5">
             <button
               type="button"
+              disabled={capturePhase === "transcribing"}
               onClick={recording ? stopMicCapture : startMicCapture}
-              title={recording ? "Stop listening" : "Speak command"}
-              aria-label={recording ? "Stop listening" : "Speak command"}
+              title={recording ? "Stop & Send" : "Speak command"}
+              aria-label={recording ? "Stop & Send" : "Speak command"}
               className={`flex h-10 w-10 items-center justify-center rounded-full border transition ${
                 recording
-                  ? "border-rose-400 bg-rose-500 text-white shadow-[0_0_20px_rgba(244,63,94,0.6)]"
+                  ? "animate-pulse border-rose-400 bg-rose-500 text-white shadow-[0_0_20px_rgba(244,63,94,0.65)]"
                   : "border-indigo-300/25 bg-indigo-500/20 text-indigo-200 shadow-[0_0_16px_rgba(124,92,255,0.28)] hover:bg-indigo-500/35"
               }`}
             >

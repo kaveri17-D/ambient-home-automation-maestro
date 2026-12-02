@@ -55,7 +55,7 @@ def validate_and_decode_audio(
         )
 
     fmt = audio_format.lower().strip()
-    if fmt not in {"wav", "pcm16", "webm"}:
+    if fmt not in {"wav", "pcm16", "webm", "ogg"}:
         raise AudioValidationError(f"Unsupported audio format '{audio_format}'.")
 
     if fmt == "wav":
@@ -118,6 +118,18 @@ def validate_and_decode_audio(
             channels=channels,
             duration_seconds=round(duration, 3),
             audio_format="pcm16",
+        )
+
+    if fmt == "ogg":
+        if len(raw_bytes) < 4 or raw_bytes[:4] != b"OggS":
+            raise AudioValidationError("Invalid Ogg audio header.")
+        return AudioFrame(
+            pcm16_samples=[],
+            raw_bytes=raw_bytes,
+            sample_rate=sample_rate,
+            channels=channels,
+            duration_seconds=0.0,
+            audio_format="ogg",
         )
 
     # WebM/Opus container envelope validation (minimum EBML header 0x1A 0x45 0xDF 0xA3)

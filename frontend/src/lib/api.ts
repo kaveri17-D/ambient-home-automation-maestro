@@ -286,8 +286,9 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   transcribeVoice: (payload: {
+    session_uuid?: string | null;
     audio_base64?: string;
-    audio_format?: "wav" | "pcm16" | "webm";
+    audio_format?: "wav" | "pcm16" | "webm" | "ogg";
     sample_rate?: number;
     text_hint?: string;
     language_hint?: string;
@@ -300,7 +301,7 @@ export const api = {
     session_uuid?: string | null;
     text?: string;
     audio_base64?: string;
-    audio_format?: "wav" | "pcm16" | "webm";
+    audio_format?: "wav" | "pcm16" | "webm" | "ogg";
     sample_rate?: number;
     language_hint?: string;
     include_tts?: boolean;

@@ -89,6 +89,7 @@ class Settings(BaseSettings):
     VOICE_ASR_PROVIDER: Literal[
         "fallback", "indic_conformer_http", "whisper_http", "huggingface_router"
     ] = "fallback"
+    VOICE_ASR_MODEL: str = "openai/whisper-large-v3-turbo"
     VOICE_ASR_ENDPOINT: str = ""
     VOICE_ASR_TIMEOUT_SECONDS: float = 12.0
     VOICE_LLM_PROVIDER: Literal["auto", "gemini", "huggingface_http", "endpoint", "fallback"] = "auto"

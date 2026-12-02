@@ -542,3 +542,46 @@ def test_huggingface_router_llm_adapter_selection_and_fallback(monkeypatch: pyte
         assert "26.5" in res.reply_text
     finally:
         get_settings.cache_clear()
+
+
+def test_hf_asr_adapter_and_ogg_audio_validation(
+    stage4_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import base64
+
+    from app.core.config import get_settings
+    from app.voice.audio_capture.processor import AudioValidationError, validate_and_decode_audio
+    from app.voice.speech_recognition.asr_adapter import HTTPInferenceASRAdapter, get_asr_adapter
+
+    # Ogg header validation succeeds for valid OggS bytes and fails for junk
+    ogg_frame = validate_and_decode_audio(b"OggS\x00\x02dummyopus", audio_format="ogg")
+    assert ogg_frame.audio_format == "ogg"
+    with pytest.raises(AudioValidationError):
+        validate_and_decode_audio(b"BAD!", audio_format="ogg")
+
+    # HF_TOKEN activates huggingface_router Whisper adapter even under fallback default
+    monkeypatch.setenv("HF_TOKEN", "hf_dummy_asr_token")
+    monkeypatch.setenv("VOICE_ASR_PROVIDER", "fallback")
+    get_settings.cache_clear()
+    try:
+        asr = get_asr_adapter()
+        assert isinstance(asr, HTTPInferenceASRAdapter)
+        assert asr.provider == "huggingface_router"
+        assert "openai/whisper-large-v3-turbo" in asr.endpoint
+    finally:
+        get_settings.cache_clear()
+
+    # Without HF_TOKEN, silent WebM audio returns clear asr_model_unconfigured diagnostic
+    token = _login(stage4_client)
+    headers = {"Authorization": f"Bearer {token}"}
+    webm_b64 = base64.b64encode(b"\x1a\x45\xdf\xa3" + b"\x00" * 64).decode("ascii")
+    res = stage4_client.post(
+        "/api/v1/voice/chat",
+        json={"audio_base64": webm_b64, "audio_format": "webm", "include_tts": False},
+        headers=headers,
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["intent"] == "empty_transcript"
+    assert body["resolved_context"]["asr_status"] == "asr_model_unconfigured"
+    assert "HF_TOKEN" in body["assistant_reply"]

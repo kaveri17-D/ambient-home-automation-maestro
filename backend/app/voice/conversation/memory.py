@@ -168,6 +168,7 @@ async def process_voice_chat_turn(
         session = create_or_resume_session(db, user_id=user_id)
 
     # Step 1: Audio / Text Speech Pipeline (Stage 1)
+    asr_status = "ok"
     if raw_bytes is not None or audio_base64:
         speech = await transcribe_speech_pipeline(
             db,
@@ -181,6 +182,7 @@ async def process_voice_chat_turn(
             text_hint=text,
             language_hint=language_hint,
         )
+        asr_status = str(speech.get("asr_status") or "ok")
         raw_utterance = speech["raw_transcript"] or (text or "").strip()
         normalized_utterance = speech["normalized_transcript"]
         detected_language = speech["detected_language"]
@@ -208,13 +210,19 @@ async def process_voice_chat_turn(
     )
 
     if not raw_utterance.strip():
-        empty_prompt = (
-            "मला स्पष्ट ऐकू आले नाही — कृपया तुमची आज्ञा पुन्हा सांगा किंवा खाली टाइप करा."
-            if response_language in {"mr-IN", "mr-en"}
-            else "मुझे स्पष्ट सुनाई नहीं दिया — कृपया दोबारा बोलें या नीचे टाइप करें।"
-            if response_language in {"hi-IN", "hi-en"}
-            else "I didn't catch any speech — please repeat your command or type it below."
-        )
+        if asr_status == "asr_model_unconfigured":
+            empty_prompt = (
+                "Server audio transcription requires HF_TOKEN — enable Chrome/Edge Web Speech, "
+                "set HF_TOKEN in Vercel, or type your command below."
+            )
+        else:
+            empty_prompt = (
+                "मला स्पष्ट ऐकू आले नाही — कृपया तुमची आज्ञा पुन्हा सांगा किंवा खाली टाइप करा."
+                if response_language in {"mr-IN", "mr-en"}
+                else "मुझे स्पष्ट सुनाई नहीं दिया — कृपया दोबारा बोलें या नीचे टाइप करें।"
+                if response_language in {"hi-IN", "hi-en"}
+                else "I didn't catch any speech — please repeat your command or type it below."
+            )
         return {
             "session_uuid": session.session_uuid,
             "turn_id": 0,
@@ -225,7 +233,7 @@ async def process_voice_chat_turn(
             "code_switched": False,
             "wake_word_detected": False,
             "intent": "empty_transcript",
-            "resolved_context": {},
+            "resolved_context": {"asr_status": asr_status},
             "actions_executed": [],
             "assistant_reply": empty_prompt,
             "llm_provider": "ziva_asr_guard",

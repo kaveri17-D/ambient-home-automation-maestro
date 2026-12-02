@@ -67,9 +67,16 @@ class HTTPInferenceASRAdapter(BaseASRAdapter):
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
                 if self.provider == "huggingface_router":
+                    mime = (
+                        "audio/webm"
+                        if frame.audio_format == "webm"
+                        else "audio/ogg"
+                        if frame.audio_format == "ogg"
+                        else "audio/wav"
+                    )
                     resp = await client.post(
                         self.endpoint,
-                        headers={**headers, "Content-Type": "audio/wav"},
+                        headers={**headers, "Content-Type": mime},
                         content=frame.raw_bytes,
                     )
                 else:
@@ -84,6 +91,10 @@ class HTTPInferenceASRAdapter(BaseASRAdapter):
                     resp = await client.post(self.endpoint, headers=headers, files=files, data=data)
                 resp.raise_for_status()
                 body = resp.json()
+                if isinstance(body, list) and body:
+                    body = body[0] if isinstance(body[0], dict) else {}
+                if not isinstance(body, dict):
+                    body = {}
                 return ASRResult(
                     text=str(body.get("text", "")).strip(),
                     provider=self.provider,
@@ -127,10 +138,10 @@ class LocalFallbackASRAdapter(BaseASRAdapter):
 
 def get_asr_adapter() -> BaseASRAdapter:
     settings = get_settings()
-    if settings.VOICE_ASR_PROVIDER == "huggingface_router" and settings.HF_TOKEN.strip():
+    if settings.HF_TOKEN.strip() and settings.VOICE_ASR_PROVIDER in {"huggingface_router", "fallback"}:
         endpoint = (
             settings.VOICE_ASR_ENDPOINT.strip()
-            or "https://router.huggingface.co/hf-inference/models/ai4bharat/indic-conformer-600m-multilingual"
+            or f"https://router.huggingface.co/hf-inference/models/{settings.VOICE_ASR_MODEL}"
         )
         return HTTPInferenceASRAdapter(
             provider="huggingface_router",

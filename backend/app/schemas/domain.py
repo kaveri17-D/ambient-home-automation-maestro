@@ -398,7 +398,7 @@ class VoiceSessionRead(BaseModel):
 class VoiceTranscribeRequest(BaseModel):
     session_uuid: str | None = None
     audio_base64: str | None = None
-    audio_format: Literal["wav", "pcm16", "webm"] = "wav"
+    audio_format: Literal["wav", "pcm16", "webm", "ogg"] = "wav"
     sample_rate: int = Field(default=16000, ge=8000, le=48000)
     channels: int = Field(default=1, ge=1, le=2)
     text_hint: str | None = Field(default=None, max_length=1000)
@@ -438,7 +438,7 @@ class VoiceChatRequest(BaseModel):
     session_uuid: str | None = None
     text: str | None = Field(default=None, max_length=1000)
     audio_base64: str | None = None
-    audio_format: Literal["wav", "pcm16", "webm"] = "wav"
+    audio_format: Literal["wav", "pcm16", "webm", "ogg"] = "wav"
     sample_rate: int = Field(default=16000, ge=8000, le=48000)
     channels: int = Field(default=1, ge=1, le=2)
     language_hint: VoiceLanguageCode | None = None
