@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { api, getStoredToken, VOICE_WS_URL } from "@/lib/api";
+import { api, getStoredToken, getVoiceWsUrl } from "@/lib/api";
 import type { VoiceChatResult, VoiceLanguageEntry, VoicePreference } from "@/types/ambient";
 
 function encodeWavFromFloat32(samples: Float32Array, sampleRate: number): string {
@@ -70,37 +70,62 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
   useEffect(() => {
     const token = getStoredToken();
     if (!token) return;
-    const ws = new WebSocket(VOICE_WS_URL, ["ziva.bearer", token]);
-    wsRef.current = ws;
 
-    ws.onopen = () => setWsOpen(true);
-    ws.onclose = () => setWsOpen(false);
-    ws.onmessage = (evt) => {
-      try {
-        const msg = JSON.parse(evt.data) as { type: string; data: unknown };
-        if (msg.type === "voice_session_ready") {
-          const payload = msg.data as { session_uuid?: string; reset?: boolean };
-          if (payload?.session_uuid) {
-            setSessionUuid((prev) => (payload.reset ? payload.session_uuid! : prev || payload.session_uuid!));
-          }
-        } else if (msg.type === "voice_reply") {
-          const reply = msg.data as VoiceChatResult;
-          setSessionUuid(reply.session_uuid);
-          setTurns((prev) => [...prev, reply]);
-          setSending(false);
-          setErr(null);
-          if (reply.actions_executed.length > 0) {
-            onActionRef.current?.();
-          }
-        } else if (msg.type === "voice_error") {
-          setErr(String((msg.data as { detail?: string })?.detail || "Voice error"));
-          setSending(false);
+    let cancelled = false;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function connect() {
+      if (cancelled) return;
+      const ws = new WebSocket(getVoiceWsUrl(), ["ziva.bearer", token ?? ""]);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (!cancelled) setWsOpen(true);
+      };
+      ws.onclose = () => {
+        if (!cancelled) {
+          setWsOpen(false);
+          reconnectTimer = setTimeout(connect, 3000);
         }
-      } catch {
-        // ignore
-      }
+      };
+      ws.onerror = () => {
+        ws.close();
+      };
+      ws.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data) as { type: string; data: unknown };
+          if (msg.type === "voice_session_ready") {
+            const payload = msg.data as { session_uuid?: string; reset?: boolean };
+            if (payload?.session_uuid) {
+              setSessionUuid((prev) =>
+                payload.reset ? payload.session_uuid! : prev || payload.session_uuid!
+              );
+            }
+          } else if (msg.type === "voice_reply") {
+            const reply = msg.data as VoiceChatResult;
+            setSessionUuid(reply.session_uuid);
+            setTurns((prev) => [...prev, reply]);
+            setSending(false);
+            setErr(null);
+            if (reply.actions_executed.length > 0) {
+              onActionRef.current?.();
+            }
+          } else if (msg.type === "voice_error") {
+            setErr(String((msg.data as { detail?: string })?.detail || "Voice error"));
+            setSending(false);
+          }
+        } catch {
+          // ignore
+        }
+      };
+    }
+
+    connect();
+    return () => {
+      cancelled = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      wsRef.current?.close();
     };
-    return () => ws.close();
   }, []);
 
   const playTtsAudio = (b64: string, mime = "audio/wav") => {

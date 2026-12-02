@@ -399,3 +399,38 @@ def test_ws_reset_session_clears_context_state(stage4_client: TestClient) -> Non
         assert r3["data"]["session_uuid"] != "custom-reset-uuid-1234"
         assert r3["data"]["intent"] == "clarification_required"
         assert r3["data"]["actions_executed"] == []
+
+
+def test_vercel_serverless_config_and_tts_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import Settings
+    from app.voice.text_to_speech.tts_adapter import TextOnlyFallbackTTSAdapter, get_tts_adapter
+
+    # Cloud Postgres URI normalization
+    s_pg = Settings(DATABASE_URL="postgres://user:pass@neon.tech:5432/ambient")
+    assert s_pg.DATABASE_URL == "postgresql+psycopg://user:pass@neon.tech:5432/ambient"
+
+    s_asyncpg = Settings(DATABASE_URL="postgresql+asyncpg://user:pass@neon.tech:5432/ambient")
+    assert s_asyncpg.DATABASE_URL == "postgresql+psycopg://user:pass@neon.tech:5432/ambient"
+
+    # Serverless /tmp fallback and background loop disabling when VERCEL=1
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("MQTT_ENABLED", raising=False)
+    monkeypatch.delenv("SIMULATOR_ENABLED_ON_STARTUP", raising=False)
+    s_vercel = Settings(_env_file=None)
+    assert s_vercel.is_vercel is True
+    assert s_vercel.DATABASE_URL == "sqlite:////tmp/ambient.db"
+    assert s_vercel.MQTT_ENABLED is False
+    assert s_vercel.SIMULATOR_ENABLED_ON_STARTUP is False
+
+    # Graceful TTS fallback when espeak-ng binary is missing
+    monkeypatch.setattr("shutil.which", lambda _cmd: None)
+    monkeypatch.setenv("VOICE_TTS_PROVIDER", "espeak")
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    try:
+        adapter = get_tts_adapter()
+        assert isinstance(adapter, TextOnlyFallbackTTSAdapter)
+    finally:
+        get_settings.cache_clear()

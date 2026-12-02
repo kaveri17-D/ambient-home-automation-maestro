@@ -21,14 +21,41 @@ import type {
   WeatherInfo,
 } from "@/types/ambient";
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:8000";
+export function getApiBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/$/, "");
+  if (typeof window !== "undefined") {
+    const { origin, hostname } = window.location;
+    if (configured && configured === origin) {
+      return "";
+    }
+    if (!configured && hostname !== "localhost" && hostname !== "127.0.0.1") {
+      return "";
+    }
+  }
+  return configured || "http://localhost:8000";
+}
 
-export const WS_BASE_URL =
-  process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/ws/live";
+export function getWsUrl(path: "/ws/live" | "/ws/voice"): string {
+  const configured = process.env.NEXT_PUBLIC_WS_URL?.trim();
+  if (configured) {
+    return path === "/ws/live" ? configured : configured.replace(/\/ws\/live$/, path);
+  }
+  if (typeof window !== "undefined") {
+    const { protocol, host, hostname } = window.location;
+    if (hostname !== "localhost" && hostname !== "127.0.0.1") {
+      const wsProto = protocol === "https:" ? "wss:" : "ws:";
+      return `${wsProto}//${host}${path}`;
+    }
+  }
+  return `ws://localhost:8000${path}`;
+}
 
-export const VOICE_WS_URL =
-  WS_BASE_URL.replace(/\/ws\/live$/, "/ws/voice");
+export const getLiveWsUrl = (): string => getWsUrl("/ws/live");
+export const getVoiceWsUrl = (): string => getWsUrl("/ws/voice");
+
+export const API_BASE_URL = getApiBaseUrl();
+export const WS_BASE_URL = getLiveWsUrl();
+export const VOICE_WS_URL = getVoiceWsUrl();
 
 const TOKEN_STORAGE_KEY = "ambient_maestro_token";
 
@@ -64,7 +91,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const res = await fetch(`${getApiBaseUrl()}${path}`, {
     ...init,
     headers,
   });

@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
-import { api, getStoredToken, setStoredToken, WS_BASE_URL } from "@/lib/api";
+import { api, getLiveWsUrl, getStoredToken, setStoredToken } from "@/lib/api";
 import type {
   AutomationExecution,
   AutomationRule,
@@ -160,7 +160,7 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
 
     function connect() {
       if (cancelled) return;
-      const ws = new WebSocket(WS_BASE_URL, ["ziva.bearer", token ?? ""]);
+      const ws = new WebSocket(getLiveWsUrl(), ["ziva.bearer", token ?? ""]);
       wsRef.current = ws;
 
       ws.onopen = () => {

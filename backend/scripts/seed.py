@@ -19,7 +19,11 @@ def seed_database(db: Session) -> User:
     demo_email = os.getenv("SEED_DEMO_EMAIL", "maestro@ambient.home").strip().lower()
     demo_password = os.getenv("SEED_DEMO_PASSWORD", "").strip()
 
-    if settings.ENVIRONMENT == "production" and not demo_password:
+    if (
+        settings.ENVIRONMENT == "production"
+        and not demo_password
+        and not (settings.is_vercel and settings.DATABASE_URL.startswith("sqlite:////tmp"))
+    ):
         raise RuntimeError(
             "Refusing to seed default development credentials in production. "
             "Set SEED_DEMO_PASSWORD explicitly or register via /api/v1/auth/register."

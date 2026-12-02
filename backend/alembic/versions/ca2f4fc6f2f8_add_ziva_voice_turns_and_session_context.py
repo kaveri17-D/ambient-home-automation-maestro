@@ -5,16 +5,16 @@ Revises: 931536594ddc
 Create Date: 2026-12-01 11:29:24.869373
 """
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
 
+from alembic import op
 
 revision: str = 'ca2f4fc6f2f8'
-down_revision: Union[str, Sequence[str], None] = '931536594ddc'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | Sequence[str] | None = '931536594ddc'
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
-from app.core.database import check_database_health, get_db
+from app.core.database import check_database_health, get_db, init_serverless_database
 from app.core.logging import setup_logging
 from app.core.redis_client import redis_manager
 from app.core.security import decode_access_token
@@ -35,14 +35,20 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings.validate_startup()
-    await redis_manager.connect()
-    await mqtt_bridge.start()
-    await iot_simulator.start()
+    if settings.is_vercel:
+        init_serverless_database()
+        if "localhost" not in settings.REDIS_URL and "127.0.0.1" not in settings.REDIS_URL:
+            await redis_manager.connect()
+    else:
+        await redis_manager.connect()
+        await mqtt_bridge.start()
+        await iot_simulator.start()
     try:
         yield
     finally:
-        await iot_simulator.stop()
-        await mqtt_bridge.stop()
+        if not settings.is_vercel:
+            await iot_simulator.stop()
+            await mqtt_bridge.stop()
         await redis_manager.disconnect()
 
 

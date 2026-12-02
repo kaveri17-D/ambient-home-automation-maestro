@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from functools import lru_cache
 from typing import Literal
 
@@ -37,7 +38,11 @@ class Settings(BaseSettings):
 
     # Database
     DATABASE_URL: str = Field(
-        default="postgresql+psycopg://ambient:ambient_local_dev_password@localhost:5433/ambient_maestro"
+        default_factory=lambda: (
+            "sqlite:////tmp/ambient.db"
+            if (os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+            else "postgresql+psycopg://ambient:ambient_local_dev_password@localhost:5433/ambient_maestro"
+        )
     )
 
     # Redis
@@ -103,11 +108,38 @@ class Settings(BaseSettings):
     def validate_database_url(cls, value: str) -> str:
         if not value or not value.strip():
             raise ValueError("DATABASE_URL must be configured.")
-        return value.strip()
+        url = value.strip()
+        # Normalize cloud PostgreSQL URLs for synchronous SQLAlchemy + psycopg
+        if url.startswith("postgres://"):
+            url = "postgresql+psycopg://" + url[len("postgres://") :]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+psycopg://" + url[len("postgresql://") :]
+        elif url.startswith("postgresql+asyncpg://"):
+            url = "postgresql+psycopg://" + url[len("postgresql+asyncpg://") :]
+        return url
+
+    @property
+    def is_vercel(self) -> bool:
+        return bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        origins = [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+        vercel_url = os.getenv("VERCEL_URL", "").strip()
+        if vercel_url:
+            origin = vercel_url if vercel_url.startswith("http") else f"https://{vercel_url}"
+            if origin not in origins:
+                origins.append(origin)
+        return origins
+
+    def model_post_init(self, __context: object) -> None:
+        if self.is_vercel:
+            if "DATABASE_URL" not in os.environ and "localhost" in self.DATABASE_URL:
+                self.DATABASE_URL = "sqlite:////tmp/ambient.db"
+            if "MQTT_ENABLED" not in os.environ:
+                self.MQTT_ENABLED = False
+            if "SIMULATOR_ENABLED_ON_STARTUP" not in os.environ:
+                self.SIMULATOR_ENABLED_ON_STARTUP = False
 
     @property
     def gemini_configured(self) -> bool:

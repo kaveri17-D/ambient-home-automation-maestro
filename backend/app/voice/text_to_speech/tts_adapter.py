@@ -62,7 +62,9 @@ class HTTPTTSAdapter(BaseTTSAdapter):
                 )
         except Exception as exc:
             logger.warning("Remote TTS unavailable (%s); falling back to local.", exc)
-            return await EspeakLocalTTSAdapter().synthesize(text, language=language)
+            if shutil.which("espeak-ng"):
+                return await EspeakLocalTTSAdapter().synthesize(text, language=language)
+            return await TextOnlyFallbackTTSAdapter().synthesize(text, language=language)
 
 
 class EspeakLocalTTSAdapter(BaseTTSAdapter):
@@ -128,7 +130,10 @@ def get_tts_adapter() -> BaseTTSAdapter:
     if mode == "http" and settings.VOICE_TTS_ENDPOINT.strip():
         return HTTPTTSAdapter(settings.VOICE_TTS_ENDPOINT.strip(), settings.HF_TOKEN.strip())
     if mode == "espeak":
-        return EspeakLocalTTSAdapter()
+        if shutil.which("espeak-ng"):
+            return EspeakLocalTTSAdapter()
+        logger.info("espeak-ng binary not found; falling back to TextOnlyFallbackTTSAdapter.")
+        return TextOnlyFallbackTTSAdapter()
     # auto
     if settings.VOICE_TTS_ENDPOINT.strip():
         return HTTPTTSAdapter(settings.VOICE_TTS_ENDPOINT.strip(), settings.HF_TOKEN.strip())
