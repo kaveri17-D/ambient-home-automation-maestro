@@ -78,17 +78,19 @@ export function DeviceCard({
 
   return (
     <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
-      <Card className={device.is_on && device.is_online ? "border-primary/40" : ""}>
+      <Card className={device.is_on && device.is_online ? "border-indigo-400/35 shadow-indigo-950/30" : ""}>
         <CardContent className="p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <div
-                className={`flex h-10 w-10 items-center justify-center rounded-lg ${
+                className={`flex h-10 w-10 items-center justify-center rounded-xl ${
                   !device.is_online
                     ? "bg-rose-500/15 text-rose-400"
                     : device.is_on
-                    ? "bg-primary/20 text-primary"
-                    : "bg-secondary text-muted-foreground"
+                    ? device.device_type === "light"
+                      ? "bg-amber-500/15 text-amber-300"
+                      : "bg-indigo-500/20 text-indigo-300"
+                    : "bg-white/[0.05] text-slate-400"
                 }`}
               >
                 {device.is_online ? <Icon className="h-5 w-5" /> : <WifiOff className="h-5 w-5" />}
@@ -139,7 +141,7 @@ export function DeviceCard({
                 value={brightnessVal}
                 disabled={busy}
                 onChange={(e) => handleBrightness(Number(e.target.value))}
-                className="h-1.5 w-full cursor-pointer accent-cyan-400"
+                className="h-1.5 w-full cursor-pointer accent-indigo-400"
               />
             </div>
           )}

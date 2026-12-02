@@ -45,6 +45,21 @@ const config: Config = {
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
       },
+      keyframes: {
+        "orb-spin": {
+          "0%": { transform: "rotate(0deg) scale(1)" },
+          "50%": { transform: "rotate(180deg) scale(1.04)" },
+          "100%": { transform: "rotate(360deg) scale(1)" },
+        },
+        "orb-float": {
+          "0%, 100%": { transform: "translateY(0px)" },
+          "50%": { transform: "translateY(-6px)" },
+        },
+      },
+      animation: {
+        "orb-spin": "orb-spin 16s linear infinite",
+        "orb-float": "orb-float 6s ease-in-out infinite",
+      },
     },
   },
   plugins: [require("tailwindcss-animate")],

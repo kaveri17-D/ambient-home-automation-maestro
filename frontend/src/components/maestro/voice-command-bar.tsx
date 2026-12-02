@@ -78,11 +78,11 @@ export function VoiceCommandBar({ onExecuted }: { onExecuted?: (res: AICommandRe
   };
 
   return (
-    <Card className="border-primary/30 bg-gradient-to-r from-card via-card to-cyan-950/20">
+    <Card className="border-indigo-300/20 bg-gradient-to-r from-[#0D101D] via-[#10152B] to-[#131936]">
       <CardContent className="space-y-3 p-4">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2 text-xs font-semibold text-primary">
-            <Sparkles className="h-4 w-4" />
+          <div className="flex items-center gap-2 text-xs font-semibold text-indigo-300">
+            <Sparkles className="h-4 w-4 text-sky-400" />
             Maestro Multi-Agent Command & Voice Interface
           </div>
           {lastResult && (

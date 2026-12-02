@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Gauge } from "lucide-react";
 import { z } from "zod";
 
 import { useAmbient } from "@/components/providers/ambient-provider";
@@ -12,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ZivaOrb } from "@/components/voice-assistant/ziva-orb";
 
 const registerSchema = z.object({
   fullName: z.string().min(2, "Enter your full name"),
@@ -43,13 +43,13 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-cyan-950 p-4">
-      <Card className="w-full max-w-md border-primary/25">
-        <CardHeader className="space-y-2 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-primary/15 text-primary ring-1 ring-primary/30">
-            <Gauge className="h-6 w-6" />
+    <div className="ambient-ai-canvas ambient-starfield flex min-h-screen items-center justify-center p-4">
+      <Card className="w-full max-w-md border-indigo-300/20 bg-[#0B0E1D]/90">
+        <CardHeader className="space-y-3 text-center">
+          <div className="mx-auto">
+            <ZivaOrb size="md" />
           </div>
-          <CardTitle className="text-xl">Create Maestro Account</CardTitle>
+          <CardTitle className="text-xl text-white">Create Maestro Account</CardTitle>
           <CardDescription>Initialize your smart home automation workspace</CardDescription>
         </CardHeader>
         <CardContent>

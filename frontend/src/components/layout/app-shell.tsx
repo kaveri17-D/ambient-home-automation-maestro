@@ -9,7 +9,7 @@ import {
   Bot,
   Cpu,
   DoorOpen,
-  Gauge,
+  Home,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -28,14 +28,14 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Overview", icon: LayoutDashboard },
-  { href: "/rooms", label: "Rooms", icon: DoorOpen },
+  { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/devices", label: "Devices", icon: Cpu },
-  { href: "/sensors", label: "Sensors", icon: Activity },
+  { href: "/rooms", label: "Rooms", icon: DoorOpen },
   { href: "/automations", label: "Automations", icon: Sliders },
-  { href: "/ai", label: "Maestro AI", icon: Bot },
-  { href: "/simulator", label: "IoT Simulator", icon: Radio },
-  { href: "/activity", label: "Activity & Alerts", icon: Bell },
+  { href: "/sensors", label: "Telemetry", icon: Activity },
+  { href: "/ai", label: "Ziva AI", icon: Bot },
+  { href: "/simulator", label: "Simulator", icon: Radio },
+  { href: "/activity", label: "Security & Alerts", icon: Bell },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -47,9 +47,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (authLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background text-muted-foreground">
-        <div className="flex items-center gap-3">
-          <Sparkles className="h-5 w-5 animate-pulse text-primary" />
+      <div className="flex min-h-screen items-center justify-center bg-[#060810] text-slate-300">
+        <div className="flex items-center gap-3 rounded-2xl border border-indigo-400/20 bg-[#0D101D]/90 px-5 py-3 shadow-xl shadow-indigo-950/30">
+          <Sparkles className="h-5 w-5 animate-pulse text-indigo-400" />
           <span className="text-sm font-medium">Initializing Ambient Maestro...</span>
         </div>
       </div>
@@ -61,22 +61,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
+  const initials = (user.full_name || user.email || "M")
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
 
   return (
-    <div className="flex min-h-screen bg-gradient-to-br from-slate-950 via-slate-950 to-slate-900 text-foreground">
+    <div className="flex min-h-screen bg-[#060810] text-foreground">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-border/70 bg-card/60 backdrop-blur lg:flex">
-        <div className="flex h-16 items-center gap-3 border-b border-border/70 px-5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/15 text-primary ring-1 ring-primary/30">
-            <Gauge className="h-5 w-5" />
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-white/[0.06] bg-[#080B14]/95 backdrop-blur-xl lg:flex">
+        <div className="flex h-20 items-center gap-3 px-5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500/30 to-violet-600/20 text-indigo-300 ring-1 ring-indigo-400/40 shadow-[0_0_20px_rgba(99,102,241,0.25)]">
+            <Home className="h-5 w-5" />
           </div>
           <div>
-            <p className="text-sm font-bold tracking-tight">Ambient Maestro</p>
-            <p className="text-[11px] text-muted-foreground">Smart Home OS</p>
+            <p className="text-sm font-bold tracking-tight text-white">Ambient Maestro</p>
+            <p className="text-[11px] text-slate-400">Smart Home Hub</p>
           </div>
         </div>
 
-        <nav className="flex-1 space-y-1 p-3">
+        <nav className="flex-1 space-y-1 px-3 py-2">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href;
@@ -85,14 +91,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
+                  "flex items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-all",
                   active
-                    ? "bg-primary/15 text-primary ring-1 ring-primary/30"
-                    : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+                    ? "bg-indigo-500/15 text-white ring-1 ring-indigo-400/25 shadow-sm shadow-indigo-500/10"
+                    : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-100"
                 )}
               >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4" />
+                <span className="flex items-center gap-3">
+                  <Icon className={cn("h-4 w-4", active ? "text-indigo-400" : "text-slate-500")} />
                   {item.label}
                 </span>
                 {item.href === "/activity" && unreadCount > 0 && (
@@ -105,25 +111,43 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        <div className="border-t border-border/70 p-4">
-          <div className="mb-3 rounded-lg bg-secondary/50 p-3">
-            <p className="truncate text-xs font-semibold">{user.full_name}</p>
-            <p className="truncate text-[11px] text-muted-foreground">{user.email}</p>
+        {/* Bottom Pinned Profile Card */}
+        <div className="border-t border-white/[0.06] p-4">
+          <div className="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-white/[0.03] p-2.5">
+            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-bold text-white">
+              {initials}
+              <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-[#080B14] bg-emerald-400" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-white">{user.full_name}</p>
+              <p className="truncate text-[11px] text-slate-400">Home Owner · {user.role}</p>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 shrink-0 text-slate-400 hover:text-white"
+              onClick={logout}
+              title="Sign Out"
+              aria-label="Sign Out"
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
           </div>
-          <Button variant="outline" size="sm" className="w-full justify-start" onClick={logout}>
-            <LogOut className="h-4 w-4" />
-            Sign Out
-          </Button>
         </div>
       </aside>
 
       {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-black/70" onClick={() => setMobileOpen(false)} />
-          <aside className="relative z-10 flex w-64 flex-col border-r border-border bg-card p-4">
-            <div className="mb-4 flex items-center justify-between">
-              <span className="text-sm font-bold">Ambient Maestro</span>
+          <div className="fixed inset-0 bg-black/75 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
+          <aside className="relative z-10 flex w-64 flex-col border-r border-white/[0.08] bg-[#080B14] p-4">
+            <div className="mb-5 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-400/30">
+                  <Home className="h-4 w-4" />
+                </div>
+                <span className="text-sm font-bold text-white">Ambient Maestro</span>
+              </div>
               <Button variant="ghost" size="icon" onClick={() => setMobileOpen(false)}>
                 <X className="h-4 w-4" />
               </Button>
@@ -138,17 +162,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     href={item.href}
                     onClick={() => setMobileOpen(false)}
                     className={cn(
-                      "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium",
-                      active ? "bg-primary/15 text-primary" : "text-muted-foreground hover:bg-secondary"
+                      "flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium",
+                      active
+                        ? "bg-indigo-500/15 text-white ring-1 ring-indigo-400/25"
+                        : "text-slate-400 hover:bg-white/[0.04] hover:text-white"
                     )}
                   >
-                    <Icon className="h-4 w-4" />
+                    <Icon className={cn("h-4 w-4", active ? "text-indigo-400" : "text-slate-500")} />
                     {item.label}
                   </Link>
                 );
               })}
             </nav>
-            <Button variant="outline" size="sm" onClick={logout}>
+            <Button variant="outline" size="sm" onClick={logout} className="mt-4">
               <LogOut className="h-4 w-4" />
               Sign Out
             </Button>
@@ -157,8 +183,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 items-center justify-between border-b border-border/70 bg-card/40 px-4 backdrop-blur md:px-6">
+      <div className="flex min-w-0 flex-1 flex-col bg-[radial-gradient(ellipse_at_top,_rgba(79,70,229,0.08),_transparent_55%)]">
+        <header className="flex h-16 items-center justify-between border-b border-white/[0.06] bg-[#080B14]/70 px-4 backdrop-blur-md md:px-6">
           <div className="flex items-center gap-3">
             <Button
               variant="ghost"
@@ -169,7 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <Menu className="h-5 w-5" />
             </Button>
-            <h1 className="text-sm font-semibold text-foreground md:text-base">
+            <h1 className="text-sm font-semibold text-white md:text-base">
               {NAV_ITEMS.find((i) => i.href === pathname)?.label || "Ambient Maestro"}
             </h1>
           </div>
@@ -201,7 +227,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {error && (
-          <div className="mx-4 mt-4 flex items-center justify-between rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200 md:mx-6">
+          <div className="mx-4 mt-4 flex items-center justify-between rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2 text-xs text-rose-200 md:mx-6">
             <span>{error}</span>
             <button onClick={clearError} className="underline">
               Dismiss

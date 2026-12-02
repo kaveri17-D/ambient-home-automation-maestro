@@ -1,12 +1,24 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Languages, MessageSquare, Mic, Radio, RotateCcw, Shield, Square, Volume2 } from "lucide-react";
+import {
+  Flame,
+  Languages,
+  Lightbulb,
+  Mic,
+  RotateCcw,
+  Send,
+  Shield,
+  Sparkles,
+  Square,
+  Thermometer,
+  Volume2,
+} from "lucide-react";
 
+import { useAmbient } from "@/components/providers/ambient-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { ZivaOrb } from "@/components/voice-assistant/ziva-orb";
 import { api, getStoredToken, getVoiceWsUrl } from "@/lib/api";
 import type { VoiceChatResult, VoiceLanguageEntry, VoicePreference } from "@/types/ambient";
 
@@ -40,7 +52,17 @@ function encodeWavFromFloat32(samples: Float32Array, sampleRate: number): string
   return btoa(binary);
 }
 
+const QUICK_CHIPS = [
+  { label: "dim living room light to 30%", icon: Lightbulb },
+  { label: "एसी 22 डिग्री पर कर दो", icon: Thermometer },
+  { label: "सगळे दिवे बंद कर", icon: Sparkles },
+  { label: "activate Movie Night mode", icon: Flame },
+  { label: "हॉल का तापमान क्या है?", icon: Thermometer },
+  { label: "कोणते दिवे चालू आहेत?", icon: Lightbulb },
+];
+
 export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () => void }) {
+  const { user } = useAmbient();
   const [prefs, setPrefs] = useState<VoicePreference | null>(null);
   const [languages, setLanguages] = useState<VoiceLanguageEntry[]>([]);
   const [wsOpen, setWsOpen] = useState(false);
@@ -178,8 +200,11 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
       if (res.actions_executed.length > 0) {
         onActionRef.current?.();
       }
+      if (res.tts_audio_base64) {
+        playTtsAudio(res.tts_audio_base64, res.tts_mime_type || "audio/wav");
+      }
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Conversation turn failed");
+      setErr(e instanceof Error ? e.message : "Ziva voice turn failed");
     } finally {
       setSending(false);
     }
@@ -187,6 +212,10 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
 
   const startMicCapture = async () => {
     setErr(null);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setErr("Microphone capture unsupported in this browser. Use text input below.");
+      return;
+    }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
@@ -195,30 +224,32 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
       const source = ctx.createMediaStreamSource(stream);
       const processor = ctx.createScriptProcessor(4096, 1, 1);
       chunksRef.current = [];
-      processor.onaudioprocess = (ev) => {
-        chunksRef.current.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+      processor.onaudioprocess = (e) => {
+        const input = e.inputBuffer.getChannelData(0);
+        chunksRef.current.push(new Float32Array(input));
       };
       source.connect(processor);
       processor.connect(ctx.destination);
       setRecording(true);
     } catch {
-      setErr("Microphone permission denied or unavailable; test with multilingual utterances below.");
+      setErr("Microphone permission denied or unavailable. Text chat works as an instant fallback.");
     }
   };
 
   const stopMicCapture = async () => {
     setRecording(false);
-    streamRef.current?.getTracks().forEach((t) => t.stop());
     const sampleRate = audioCtxRef.current?.sampleRate || 16000;
+    streamRef.current?.getTracks().forEach((t) => t.stop());
     await audioCtxRef.current?.close();
     const totalLen = chunksRef.current.reduce((acc, c) => acc + c.length, 0);
-    if (totalLen === 0) return;
     const merged = new Float32Array(totalLen);
     let offset = 0;
-    for (const c of chunksRef.current) {
-      merged.set(c, offset);
-      offset += c.length;
+    for (const chunk of chunksRef.current) {
+      merged.set(chunk, offset);
+      offset += chunk.length;
     }
+    if (merged.length === 0) return;
+
     const wavB64 = encodeWavFromFloat32(merged, sampleRate);
     setSending(true);
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -246,28 +277,48 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
         });
         setSessionUuid(res.session_uuid);
         setTurns((prev) => [...prev, res]);
-        if (res.actions_executed.length > 0) {
-          onActionRef.current?.();
-        }
+        if (res.actions_executed.length > 0) onActionRef.current?.();
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : "Audio submission failed");
       } finally {
         setSending(false);
       }
     }
   };
 
+  const handleNewSession = () => {
+    const freshUuid =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `ziva-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    setTurns([]);
+    setErr(null);
+    setSessionUuid(freshUuid);
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: "reset_session",
+          session_uuid: freshUuid,
+        })
+      );
+    }
+  };
+
+  const firstName = (user?.full_name || "Maestro").split(" ")[0];
+
   return (
-    <Card className="border-cyan-500/30">
-      <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <CardTitle className="flex items-center gap-2">
-            <Radio className="h-4 w-4 text-primary" />
-            Ziva Multilingual Voice & Smart Home Tools (Stage 4)
-          </CardTitle>
-          <CardDescription>
-            Granular device params, room/category batches, scenes, sensor queries &amp; safety guardrails
-          </CardDescription>
+    <div className="ambient-ai-canvas ambient-starfield relative overflow-hidden rounded-3xl border border-indigo-300/20 p-5 shadow-2xl shadow-black/60 sm:p-7">
+      {/* Mockup 1 & 3 Top Studio Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex items-center gap-2.5 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-1.5 backdrop-blur-md">
+          <ZivaOrb size="sm" active={recording || sending} />
+          <span className="text-xs font-semibold text-white">Ziva AI</span>
+          <span className="rounded-full bg-indigo-500/25 px-2 py-0.5 text-[10px] font-medium text-indigo-200">
+            Stage 4
+          </span>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+
+        <div className="flex flex-wrap items-center gap-2">
           <Badge variant={wsOpen ? "success" : "secondary"}>
             {wsOpen ? "Voice WS Connected" : "Voice WS Offline"}
           </Badge>
@@ -278,24 +329,9 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
           {turns.length > 0 && (
             <Button
               size="sm"
-              variant="ghost"
-              onClick={() => {
-                const freshUuid =
-                  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-                    ? crypto.randomUUID()
-                    : `ziva-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-                setTurns([]);
-                setErr(null);
-                setSessionUuid(freshUuid);
-                if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-                  wsRef.current.send(
-                    JSON.stringify({
-                      type: "reset_session",
-                      session_uuid: freshUuid,
-                    })
-                  );
-                }
-              }}
+              variant="outline"
+              onClick={handleNewSession}
+              className="rounded-full border-indigo-300/25 bg-indigo-500/15 text-indigo-100 hover:bg-indigo-500/25"
               title="Reset conversation context"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -303,144 +339,111 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
             </Button>
           )}
         </div>
-      </CardHeader>
+      </div>
 
-      <CardContent className="space-y-4">
-        {prefs && (
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1 text-xs">
-              <span className="text-muted-foreground">Preferred Language</span>
-              <select
-                value={prefs.preferred_language}
-                onChange={(e) => void updatePref({ preferred_language: e.target.value })}
-                className="flex h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs"
-              >
-                <option value="auto">Auto Detect (Mirror User)</option>
-                <option value="hi-IN">Hindi (हिन्दी)</option>
-                <option value="mr-IN">Marathi (मराठी)</option>
-                <option value="en-IN">English (India)</option>
-                <option value="hi-en">Hinglish</option>
-                <option value="mr-en">Marathi-English</option>
-              </select>
-            </div>
-            <div className="space-y-1 text-xs">
-              <span className="text-muted-foreground">Operating Mode</span>
-              <select
-                value={prefs.operating_mode}
-                onChange={(e) =>
-                  void updatePref({
-                    operating_mode: e.target.value as VoicePreference["operating_mode"],
-                  })
-                }
-                className="flex h-9 w-full rounded-lg border border-input bg-background px-2.5 text-xs"
-              >
-                <option value="hybrid">Hybrid (Default)</option>
-                <option value="local">Local Only</option>
-                <option value="cloud">Cloud Inference</option>
-              </select>
-            </div>
-            <div className="flex items-end">
-              <Button
-                type="button"
-                variant={recording ? "destructive" : "outline"}
-                className="w-full"
-                onClick={recording ? () => void stopMicCapture() : () => void startMicCapture()}
-              >
-                {recording ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                {recording ? "Stop & Stream Audio" : "Stream Mic Audio"}
-              </Button>
-            </div>
-          </div>
-        )}
+      {/* Centered Orb + Gradient Greeting (Mockup 1 & 3 Hero) */}
+      <div className="mt-6 flex flex-col items-center text-center">
+        <ZivaOrb size={turns.length === 0 ? "lg" : "md"} active={recording || sending} />
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void sendUtterance(sampleInput);
-          }}
-          className="flex flex-col gap-2 sm:flex-row"
-        >
-          <Input
-            value={sampleInput}
-            onChange={(e) => setSampleInput(e.target.value)}
-            placeholder='Try "Hey Ziva, turn on living room light" then "उसे बंद कर दो"...'
-            disabled={sending}
-          />
-          <Button type="submit" disabled={sending || !sampleInput.trim()}>
-            <MessageSquare className="h-4 w-4" />
-            {sending ? "Thinking..." : "Send to Ziva"}
-          </Button>
-        </form>
+        <h2 className="mt-5 text-2xl font-bold tracking-tight sm:text-4xl">
+          <span className="bg-gradient-to-r from-indigo-300 via-white to-sky-400 bg-clip-text text-transparent">
+            Welcome Back {firstName}!
+          </span>
+        </h2>
+        <p className="mt-1.5 max-w-xl text-xs text-slate-300/80 sm:text-sm">
+          How can I help your smart home today? Control lights, climate, scenes, rules &amp; sensors in English, Hindi, or Marathi.
+        </p>
+      </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          {[
-            "dim living room light to 30%",
-            "एसी 22 डिग्री पर कर दो",
-            "सगळे दिवे बंद कर",
-            "activate Movie Night mode",
-            "हॉल का तापमान क्या है?",
-            "कोणते दिवे चालू आहेत?",
-          ].map((ex) => (
-            <button
-              key={ex}
-              type="button"
-              disabled={sending}
-              onClick={() => void sendUtterance(ex)}
-              className="rounded-full border border-border bg-secondary/50 px-2.5 py-1 text-[11px] text-muted-foreground hover:border-primary/50 hover:text-foreground"
-            >
-              {ex}
-            </button>
-          ))}
+      {/* Language & Operating Mode Controls */}
+      {prefs && (
+        <div className="mx-auto mt-5 flex max-w-2xl flex-wrap items-center justify-center gap-2.5">
+          <select
+            aria-label="Preferred Language"
+            value={prefs.preferred_language}
+            onChange={(e) => void updatePref({ preferred_language: e.target.value })}
+            className="h-8 rounded-full border border-white/15 bg-black/35 px-3 text-xs text-slate-200 backdrop-blur-md"
+          >
+            <option value="auto">Language: Auto Detect</option>
+            <option value="hi-IN">Hindi (हिन्दी)</option>
+            <option value="mr-IN">Marathi (मराठी)</option>
+            <option value="en-IN">English (India)</option>
+            <option value="hi-en">Hinglish</option>
+            <option value="mr-en">Marathi-English</option>
+          </select>
+          <select
+            aria-label="Operating Mode"
+            value={prefs.operating_mode}
+            onChange={(e) =>
+              void updatePref({
+                operating_mode: e.target.value as VoicePreference["operating_mode"],
+              })
+            }
+            className="h-8 rounded-full border border-white/15 bg-black/35 px-3 text-xs text-slate-200 backdrop-blur-md"
+          >
+            <option value="hybrid">Mode: Hybrid</option>
+            <option value="local">Mode: Local Only</option>
+            <option value="cloud">Mode: Cloud Inference</option>
+          </select>
         </div>
+      )}
 
-        {err && <p className="text-xs text-rose-400">{err}</p>}
-
-        {turns.length > 0 && (
-          <div className="max-h-80 space-y-2.5 overflow-y-auto rounded-lg border border-border bg-background/50 p-3 text-xs">
-            {turns.map((turn) => (
-              <div
-                key={turn.turn_id}
-                className="space-y-1.5 rounded-lg border border-border/70 bg-card/60 p-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold text-foreground">{turn.user_utterance}</span>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <Badge variant="default">Lang: {turn.detected_language}</Badge>
-                    {turn.code_switched && <Badge variant="warning">Code-Switched</Badge>}
-                    <Badge variant="secondary">{turn.intent}</Badge>
-                    <Badge variant="secondary">{turn.llm_provider}</Badge>
-                    <span className="text-muted-foreground">{turn.latency_ms}ms</span>
-                  </div>
+      {/* Active Conversation Turns (Mockup 3 Frosted Cards) */}
+      {turns.length > 0 && (
+        <div className="mx-auto mt-6 max-h-96 max-w-3xl space-y-3 overflow-y-auto pr-1 text-xs">
+          {turns.map((turn) => (
+            <div
+              key={turn.turn_id}
+              className="space-y-2.5 rounded-2xl border border-indigo-200/15 bg-[#0A0E1E]/80 p-4 backdrop-blur-xl"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                    You
+                  </span>
+                  <p className="mt-0.5 text-sm font-semibold text-white">{turn.user_utterance}</p>
                 </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  <Badge variant="default">Lang: {turn.detected_language}</Badge>
+                  {turn.code_switched && <Badge variant="warning">Code-Switched</Badge>}
+                  <Badge variant="secondary">{turn.intent}</Badge>
+                  <Badge variant="secondary">{turn.llm_provider}</Badge>
+                  <span className="text-slate-400">{turn.latency_ms}ms</span>
+                </div>
+              </div>
 
-                {Boolean(turn.resolved_context?.coreference_type) && (
-                  <p className="text-[11px] text-amber-300">
-                    Context Resolved ({String(turn.resolved_context.coreference_type)}):{" "}
-                    {String(
-                      turn.resolved_context.resolved_device_name ||
-                        turn.resolved_context.resolved_room_name ||
-                        ""
-                    )}
-                  </p>
-                )}
+              {Boolean(turn.resolved_context?.coreference_type) && (
+                <p className="text-[11px] text-amber-300">
+                  Context Resolved ({String(turn.resolved_context.coreference_type)}):{" "}
+                  {String(
+                    turn.resolved_context.resolved_device_name ||
+                      turn.resolved_context.resolved_room_name ||
+                      ""
+                  )}
+                </p>
+              )}
 
-                {Boolean(turn.resolved_context?.scene_name) && (
-                  <p className="text-[11px] text-cyan-300">
-                    Scene Activated: {String(turn.resolved_context.scene_name)}
-                  </p>
-                )}
+              {Boolean(turn.resolved_context?.scene_name) && (
+                <p className="text-[11px] text-sky-300">
+                  Scene Activated: {String(turn.resolved_context.scene_name)}
+                </p>
+              )}
 
-                {(Boolean(turn.resolved_context?.requires_confirmation) ||
-                  Boolean(turn.resolved_context?.needs_clarification)) && (
-                  <p className="text-[11px] text-amber-300">
-                    {turn.resolved_context?.requires_confirmation
-                      ? "Guardrail: Confirmation required before executing"
-                      : "Clarification needed: specify target room"}
-                  </p>
-                )}
+              {(Boolean(turn.resolved_context?.requires_confirmation) ||
+                Boolean(turn.resolved_context?.needs_clarification)) && (
+                <p className="text-[11px] text-amber-300">
+                  {turn.resolved_context?.requires_confirmation
+                    ? "Guardrail: Confirmation required before executing"
+                    : "Clarification needed: specify target room"}
+                </p>
+              )}
 
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-primary">{turn.assistant_reply}</p>
+              <div className="rounded-xl border border-white/[0.08] bg-white/[0.04] p-3">
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-indigo-300">
+                    <ZivaOrb size="sm" />
+                    Ziva
+                  </span>
                   {turn.tts_audio_base64 && (
                     <Button
                       size="sm"
@@ -454,43 +457,116 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
                     </Button>
                   )}
                 </div>
-
-                {turn.actions_executed.length > 0 && (
-                  <div className="flex flex-wrap gap-1 pt-1">
-                    {turn.actions_executed.map((act) => {
-                      const sp = act.state_payload || {};
-                      const params: string[] = [];
-                      if (sp.brightness !== undefined) params.push(`Brightness ${sp.brightness}%`);
-                      if (sp.target_temp !== undefined) params.push(`${sp.target_temp}°C`);
-                      if (sp.speed !== undefined) params.push(`Speed ${sp.speed}`);
-                      if (sp.mode !== undefined) params.push(`Mode ${sp.mode}`);
-                      const suffix = params.length > 0 ? ` (${params.join(", ")})` : "";
-                      return (
-                        <Badge key={`${turn.turn_id}-${act.device_id}`} variant="success">
-                          {act.device_name} → {act.is_on ? "ON" : "OFF"}
-                          {suffix}
-                        </Badge>
-                      );
-                    })}
-                  </div>
-                )}
+                <p className="text-sm leading-relaxed text-slate-100">{turn.assistant_reply}</p>
               </div>
-            ))}
-          </div>
-        )}
 
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-          <Languages className="h-3.5 w-3.5 text-primary" />
-          <span>Active Languages:</span>
-          {languages
-            .filter((l) => l.stage1_status === "active")
-            .map((l) => (
-              <Badge key={l.code} variant="secondary" className="text-[10px]">
-                {l.name} ({l.code})
-              </Badge>
-            ))}
+              {turn.actions_executed.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {turn.actions_executed.map((act) => {
+                    const sp = act.state_payload || {};
+                    const params: string[] = [];
+                    if (sp.brightness !== undefined) params.push(`Brightness ${sp.brightness}%`);
+                    if (sp.target_temp !== undefined) params.push(`${sp.target_temp}°C`);
+                    if (sp.speed !== undefined) params.push(`Speed ${sp.speed}`);
+                    if (sp.mode !== undefined) params.push(`Mode ${sp.mode}`);
+                    const suffix = params.length > 0 ? ` (${params.join(", ")})` : "";
+                    return (
+                      <Badge key={`${turn.turn_id}-${act.device_id}`} variant="success">
+                        {act.device_name} → {act.is_on ? "ON" : "OFF"}
+                        {suffix}
+                      </Badge>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
         </div>
-      </CardContent>
-    </Card>
+      )}
+
+      {/* Glassmorphic Prompt Composer (Mockup 1) */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void sendUtterance(sampleInput);
+        }}
+        className="mx-auto mt-6 max-w-3xl rounded-2xl border border-indigo-300/20 bg-gradient-to-b from-blue-950/35 to-[#090D1C]/85 p-3.5 shadow-xl shadow-black/50 backdrop-blur-xl"
+      >
+        <input
+          value={sampleInput}
+          onChange={(e) => setSampleInput(e.target.value)}
+          placeholder='Try "Hey Ziva, dim living room light to 30%" or "एसी 22 डिग्री पर कर दो"...'
+          disabled={sending}
+          className="w-full bg-transparent px-2 py-1.5 text-sm text-white placeholder:text-slate-400 focus:outline-none disabled:opacity-50"
+        />
+
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-[11px] text-slate-400">
+            <Languages className="h-3.5 w-3.5 text-sky-400" />
+            <span>Multilingual + Coreference</span>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={recording ? () => void stopMicCapture() : () => void startMicCapture()}
+              title={recording ? "Stop & Stream Audio" : "Stream Mic Audio"}
+              aria-label={recording ? "Stop & Stream Audio" : "Stream Mic Audio"}
+              className={`flex h-10 w-10 items-center justify-center rounded-full border transition ${
+                recording
+                  ? "border-rose-400 bg-rose-500 text-white shadow-[0_0_20px_rgba(244,63,94,0.6)]"
+                  : "border-indigo-300/25 bg-indigo-500/20 text-indigo-200 shadow-[0_0_16px_rgba(124,92,255,0.28)] hover:bg-indigo-500/35"
+              }`}
+            >
+              {recording ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+            </button>
+
+            <button
+              type="submit"
+              disabled={sending || !sampleInput.trim()}
+              aria-label="Send to Ziva"
+              title="Send to Ziva"
+              className="flex h-10 items-center gap-2 rounded-full bg-gradient-to-r from-[#2563EB] to-[#3B82F6] px-4 text-xs font-semibold text-white shadow-[0_0_18px_rgba(59,130,246,0.45)] transition hover:brightness-110 disabled:opacity-45"
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>{sending ? "Thinking..." : "Send to Ziva"}</span>
+            </button>
+          </div>
+        </div>
+      </form>
+
+      {err && <p className="mt-3 text-center text-xs text-rose-400">{err}</p>}
+
+      {/* Quick-Action Category Pills (Mockup 1) */}
+      <div className="mx-auto mt-4 flex max-w-3xl flex-wrap items-center justify-center gap-2">
+        {QUICK_CHIPS.map((chip) => {
+          const Icon = chip.icon;
+          return (
+            <button
+              key={chip.label}
+              type="button"
+              disabled={sending}
+              onClick={() => void sendUtterance(chip.label)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-[11px] text-slate-200 transition hover:border-indigo-400/50 hover:bg-indigo-500/15 disabled:opacity-50"
+            >
+              <Icon className="h-3 w-3 text-sky-400" />
+              {chip.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Active Languages Footer */}
+      <div className="mx-auto mt-5 flex max-w-3xl flex-wrap items-center justify-center gap-1.5 text-[11px] text-slate-400">
+        <span>Active Languages:</span>
+        {languages
+          .filter((l) => l.stage1_status === "active")
+          .map((l) => (
+            <Badge key={l.code} variant="secondary" className="text-[10px]">
+              {l.name} ({l.code})
+            </Badge>
+          ))}
+      </div>
+    </div>
   );
 }
