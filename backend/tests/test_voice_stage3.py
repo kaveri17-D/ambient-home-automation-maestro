@@ -77,7 +77,7 @@ def test_multiturn_language_switching_and_coreference(stage3_client: TestClient)
     b1 = t1.json()
     session_uuid = b1["session_uuid"]
     assert b1["detected_language"] == "en-IN"
-    assert b1["llm_provider"] == "deterministic_multilingual"
+    assert b1["llm_provider"] in {"deterministic_multilingual", "ziva_tool_router"}
     assert b1["used_remote_llm"] is False
     assert any(a["device_name"] == "Living Ambient Light" and a["is_on"] is True for a in b1["actions_executed"])
     assert b1["audio_retained"] is False

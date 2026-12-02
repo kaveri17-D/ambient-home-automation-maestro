@@ -110,11 +110,17 @@ export function DeviceCard({
           </div>
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <Badge variant={device.is_online ? (device.is_on ? "success" : "secondary") : "destructive"}>
                 {!device.is_online ? "Offline" : device.is_on ? "Active" : "Standby"}
               </Badge>
               <Badge variant="secondary">{device.power_watts.toFixed(1)} W</Badge>
+              {device.device_type === "ac" && device.state_payload?.target_temp !== undefined && (
+                <Badge variant="default">{String(device.state_payload.target_temp)}°C</Badge>
+              )}
+              {device.device_type === "fan" && device.state_payload?.speed !== undefined && (
+                <Badge variant="default">Speed {String(device.state_payload.speed)}</Badge>
+              )}
             </div>
             <span className="text-[11px] text-muted-foreground">{device.hardware_id}</span>
           </div>

@@ -239,6 +239,7 @@ export interface VoiceChatResult {
     room_id: number;
     device_type: string;
     is_on: boolean;
+    state_payload?: Record<string, unknown>;
   }>;
   assistant_reply: string;
   llm_provider: string;

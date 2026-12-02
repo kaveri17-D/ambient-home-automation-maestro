@@ -49,6 +49,17 @@ class BaseVoiceLLMAdapter(ABC):
         """Generate structured smart-home actions and natural multilingual reply."""
 
 
+def _format_param_suffix(payload: dict[str, Any], lang: str) -> str:
+    parts: list[str] = []
+    if "brightness" in payload:
+        parts.append(f"{payload['brightness']}%")
+    if "target_temp" in payload:
+        parts.append(f"{payload['target_temp']}°C")
+    if "speed" in payload:
+        parts.append(f"speed {payload['speed']}" if lang == "en-IN" else f"स्पीड {payload['speed']}")
+    return f" ({', '.join(parts)})" if parts else ""
+
+
 def _localize_reply(
     *,
     lang: str,
@@ -61,25 +72,26 @@ def _localize_reply(
     dev_map = {d["id"]: d["name"] for d in devices}
     if actions:
         first = actions[0]
+        param_suffix = _format_param_suffix(dict(first.get("state_payload") or {}), lang)
         names = ", ".join(dev_map.get(int(a["device_id"]), f"Device #{a['device_id']}") for a in actions)
         all_on = all(bool(a.get("is_on", True)) for a in actions)
         all_off = all(not bool(a.get("is_on", True)) for a in actions)
 
         if lang == "mr-IN":
             state_mr = "चालू केले आहे" if all_on else "बंद केले आहे" if all_off else "अपडेट केले आहे"
-            return f"हो, {names} {state_mr}."
+            return f"हो, {names} {state_mr}{param_suffix}."
         if lang == "mr-en":
             state_mren = "on केले आहे" if all_on else "off केले आहे" if all_off else "update केले आहे"
-            return f"Done! {names} {state_mren}."
+            return f"Done! {names} {state_mren}{param_suffix}."
         if lang == "hi-IN":
             state_hi = "चालू कर दिया है" if all_on else "बंद कर दिया है" if all_off else "अपडेट कर दिया है"
-            return f"ठीक है, {names} {state_hi}।"
+            return f"ठीक है, {names} {state_hi}{param_suffix}।"
         if lang == "hi-en":
             state_hien = "on kar diya hai" if all_on else "off kar diya hai" if all_off else "update kar diya hai"
-            return f"Sure! {names} {state_hien}."
+            return f"Sure! {names} {state_hien}{param_suffix}."
         if len(actions) == 1:
-            return f"Done, {names} is now {'ON' if first.get('is_on') else 'OFF'}."
-        return f"Done, updated {names}."
+            return f"Done, {names} is now {'ON' if first.get('is_on') else 'OFF'}{param_suffix}."
+        return f"Done, updated {names}{param_suffix}."
 
     if intent == "weather_query":
         temp = weather.get("temperature_c", 27.0)

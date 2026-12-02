@@ -79,8 +79,10 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
       try {
         const msg = JSON.parse(evt.data) as { type: string; data: unknown };
         if (msg.type === "voice_session_ready") {
-          const sid = (msg.data as { session_uuid?: string })?.session_uuid;
-          if (sid) setSessionUuid((prev) => prev || sid);
+          const payload = msg.data as { session_uuid?: string; reset?: boolean };
+          if (payload?.session_uuid) {
+            setSessionUuid((prev) => (payload.reset ? payload.session_uuid! : prev || payload.session_uuid!));
+          }
         } else if (msg.type === "voice_reply") {
           const reply = msg.data as VoiceChatResult;
           setSessionUuid(reply.session_uuid);
@@ -234,10 +236,10 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
         <div>
           <CardTitle className="flex items-center gap-2">
             <Radio className="h-4 w-4 text-primary" />
-            Ziva Multilingual Voice & Conversation (Stage 3)
+            Ziva Multilingual Voice & Smart Home Tools (Stage 4)
           </CardTitle>
           <CardDescription>
-            Multi-turn English, Hindi, Marathi & code-switched dialogue with pronoun/room memory
+            Granular device params, room/category batches, scenes, sensor queries &amp; safety guardrails
           </CardDescription>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -253,8 +255,21 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
               size="sm"
               variant="ghost"
               onClick={() => {
+                const freshUuid =
+                  typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                    ? crypto.randomUUID()
+                    : `ziva-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
                 setTurns([]);
-                setSessionUuid(null);
+                setErr(null);
+                setSessionUuid(freshUuid);
+                if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                  wsRef.current.send(
+                    JSON.stringify({
+                      type: "reset_session",
+                      session_uuid: freshUuid,
+                    })
+                  );
+                }
               }}
               title="Reset conversation context"
             >
@@ -334,11 +349,12 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
 
         <div className="flex flex-wrap gap-1.5">
           {[
-            "Hey Ziva, turn on living room light",
-            "उसे बंद कर दो",
-            "झिवा, बेडरूमचा पंखा चालू कर",
-            "Ab light bhi chalu kar",
-            "आज पाऊस पडतोय का?",
+            "dim living room light to 30%",
+            "एसी 22 डिग्री पर कर दो",
+            "सगळे दिवे बंद कर",
+            "activate Movie Night mode",
+            "हॉल का तापमान क्या है?",
+            "कोणते दिवे चालू आहेत?",
           ].map((ex) => (
             <button
               key={ex}
@@ -383,6 +399,21 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
                   </p>
                 )}
 
+                {Boolean(turn.resolved_context?.scene_name) && (
+                  <p className="text-[11px] text-cyan-300">
+                    Scene Activated: {String(turn.resolved_context.scene_name)}
+                  </p>
+                )}
+
+                {(Boolean(turn.resolved_context?.requires_confirmation) ||
+                  Boolean(turn.resolved_context?.needs_clarification)) && (
+                  <p className="text-[11px] text-amber-300">
+                    {turn.resolved_context?.requires_confirmation
+                      ? "Guardrail: Confirmation required before executing"
+                      : "Clarification needed: specify target room"}
+                  </p>
+                )}
+
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-primary">{turn.assistant_reply}</p>
                   {turn.tts_audio_base64 && (
@@ -401,11 +432,21 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
 
                 {turn.actions_executed.length > 0 && (
                   <div className="flex flex-wrap gap-1 pt-1">
-                    {turn.actions_executed.map((act) => (
-                      <Badge key={`${turn.turn_id}-${act.device_id}`} variant="success">
-                        {act.device_name} → {act.is_on ? "ON" : "OFF"}
-                      </Badge>
-                    ))}
+                    {turn.actions_executed.map((act) => {
+                      const sp = act.state_payload || {};
+                      const params: string[] = [];
+                      if (sp.brightness !== undefined) params.push(`Brightness ${sp.brightness}%`);
+                      if (sp.target_temp !== undefined) params.push(`${sp.target_temp}°C`);
+                      if (sp.speed !== undefined) params.push(`Speed ${sp.speed}`);
+                      if (sp.mode !== undefined) params.push(`Mode ${sp.mode}`);
+                      const suffix = params.length > 0 ? ` (${params.join(", ")})` : "";
+                      return (
+                        <Badge key={`${turn.turn_id}-${act.device_id}`} variant="success">
+                          {act.device_name} → {act.is_on ? "ON" : "OFF"}
+                          {suffix}
+                        </Badge>
+                      );
+                    })}
                   </div>
                 )}
               </div>

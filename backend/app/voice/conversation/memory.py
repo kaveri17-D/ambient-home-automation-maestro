@@ -15,8 +15,9 @@ from app.iot.mqtt_bridge import mqtt_bridge
 from app.models import Device, Room, VoiceSession, VoiceTurn
 from app.services.device_service import control_device
 from app.voice.language_detection.detector import analyze_and_normalize_text
-from app.voice.llm.llm_adapter import get_voice_llm_adapter
+from app.voice.llm.llm_adapter import _localize_reply, get_voice_llm_adapter
 from app.voice.text_to_speech.tts_adapter import get_tts_adapter
+from app.voice.tool_router.router import route_smart_home_tools
 from app.voice.voice_session import (
     create_or_resume_session,
     get_or_create_preferences,
@@ -247,23 +248,60 @@ async def process_voice_chat_turn(
     resolved_context = resolve_conversational_context(normalized_utterance, context_state, rooms_snap)
     weather = await fetch_outdoor_weather()
 
-    # Step 3: Multilingual LLM / Deterministic Adapter
-    llm_res = await get_voice_llm_adapter().generate_turn(
-        user_utterance=raw_utterance,
+    # Step 3: Stage 4 Smart Home Tool Router (Guardrails, Parameters, Batch, Scenes, Status)
+    tool_outcome = await route_smart_home_tools(
+        db,
+        user_id=user_id,
+        raw_utterance=raw_utterance,
         normalized_utterance=normalized_utterance,
         response_language=response_language,
-        code_switched=code_switched,
-        rooms=rooms_snap,
-        devices=devices_snap,
         context_state=context_state,
-        recent_turns=recent_turns,
-        weather=weather,
         resolved_context=resolved_context,
+        rooms=rooms,
+        devices=devices,
+        mqtt_publisher=mqtt_bridge,
     )
+
+    if tool_outcome.handled:
+        resolved_context = dict(tool_outcome.resolved_context)
+        proposed_actions = tool_outcome.proposed_actions
+        final_intent = tool_outcome.intent
+        llm_provider = "ziva_tool_router"
+        used_remote_llm = False
+        if tool_outcome.reply_override is not None:
+            reply_text = tool_outcome.reply_override
+        else:
+            reply_text = _localize_reply(
+                lang=response_language,
+                intent=final_intent,
+                actions=proposed_actions,
+                devices=devices_snap,
+                weather=weather,
+                rooms=rooms_snap,
+            )
+    else:
+        # Step 3b: Multilingual LLM / Deterministic Adapter for general/weather/open queries
+        llm_res = await get_voice_llm_adapter().generate_turn(
+            user_utterance=raw_utterance,
+            normalized_utterance=normalized_utterance,
+            response_language=response_language,
+            code_switched=code_switched,
+            rooms=rooms_snap,
+            devices=devices_snap,
+            context_state=context_state,
+            recent_turns=recent_turns,
+            weather=weather,
+            resolved_context=resolved_context,
+        )
+        proposed_actions = llm_res.proposed_actions
+        final_intent = llm_res.intent
+        reply_text = llm_res.reply_text
+        llm_provider = llm_res.provider
+        used_remote_llm = llm_res.used_remote_llm
 
     # Step 4: Validate and execute proposed device actions strictly against user-owned devices
     actions_executed: list[dict[str, Any]] = []
-    for act in llm_res.proposed_actions:
+    for act in proposed_actions:
         try:
             did = int(act["device_id"])
         except (KeyError, TypeError, ValueError):
@@ -291,10 +329,21 @@ async def process_voice_chat_turn(
             }
         )
 
-    # Step 5: Update session memory context
+    # Step 5: Update session memory context (including pending guardrails)
     next_context = dict(context_state)
     next_context["last_language"] = detected_language
-    next_context["last_intent"] = llm_res.intent
+    next_context["last_intent"] = final_intent
+
+    if tool_outcome.clear_pending_confirmation:
+        next_context.pop("pending_confirmation", None)
+    if tool_outcome.pending_confirmation is not None:
+        next_context["pending_confirmation"] = tool_outcome.pending_confirmation
+
+    if tool_outcome.clear_pending_clarification:
+        next_context.pop("pending_clarification", None)
+    if tool_outcome.pending_clarification is not None:
+        next_context["pending_clarification"] = tool_outcome.pending_clarification
+
     if actions_executed:
         last_act = actions_executed[-1]
         r_obj = room_map.get(int(last_act["room_id"]))
@@ -315,8 +364,8 @@ async def process_voice_chat_turn(
     tts_provider = "none"
     tts_audio_b64: str | None = None
     tts_mime: str | None = None
-    if include_tts and llm_res.reply_text:
-        tts_res = await get_tts_adapter().synthesize(llm_res.reply_text, language=response_language)
+    if include_tts and reply_text:
+        tts_res = await get_tts_adapter().synthesize(reply_text, language=response_language)
         tts_provider = tts_res.provider
         tts_audio_b64 = tts_res.audio_base64
         tts_mime = tts_res.mime_type if tts_audio_b64 else None
@@ -329,11 +378,11 @@ async def process_voice_chat_turn(
         normalized_utterance=normalized_utterance,
         detected_language=detected_language,
         code_switched=code_switched,
-        assistant_reply=llm_res.reply_text,
-        intent=llm_res.intent,
+        assistant_reply=reply_text,
+        intent=final_intent,
         resolved_context=resolved_context,
         actions_executed=actions_executed,
-        llm_provider=llm_res.provider,
+        llm_provider=llm_provider,
         tts_provider=tts_provider,
         latency_ms=latency_ms,
     )
@@ -350,12 +399,12 @@ async def process_voice_chat_turn(
         "response_language": response_language,
         "code_switched": code_switched,
         "wake_word_detected": wake_word_detected,
-        "intent": llm_res.intent,
+        "intent": final_intent,
         "resolved_context": resolved_context,
         "actions_executed": actions_executed,
-        "assistant_reply": llm_res.reply_text,
-        "llm_provider": llm_res.provider,
-        "used_remote_llm": llm_res.used_remote_llm,
+        "assistant_reply": reply_text,
+        "llm_provider": llm_provider,
+        "used_remote_llm": used_remote_llm,
         "tts_provider": tts_provider,
         "tts_audio_base64": tts_audio_b64,
         "tts_mime_type": tts_mime,

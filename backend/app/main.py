@@ -162,6 +162,7 @@ async def voice_websocket(
 
     await voice_ws_manager.connect(websocket, user_id=user.id, subprotocol=accepted_subprotocol)
     session = create_or_resume_session(db, user_id=user.id)
+    active_session_uuid = session.session_uuid
     audio_buffer = bytearray()
 
     try:
@@ -169,7 +170,7 @@ async def voice_websocket(
             user.id,
             "voice_session_ready",
             {
-                "session_uuid": session.session_uuid,
+                "session_uuid": active_session_uuid,
                 "operating_mode": session.operating_mode,
                 "preferred_language": session.preferred_language,
                 "wake_word": settings.VOICE_WAKE_PHRASE,
@@ -217,12 +218,33 @@ async def voice_websocket(
             msg_type = msg.get("type", "")
             if msg_type == "ping":
                 await websocket.send_json({"type": "pong"})
+            elif msg_type == "reset_session":
+                requested_sid = msg.get("session_uuid")
+                session = create_or_resume_session(
+                    db,
+                    user_id=user.id,
+                    session_uuid=str(requested_sid) if requested_sid else None,
+                )
+                active_session_uuid = session.session_uuid
+                audio_buffer.clear()
+                await voice_ws_manager.send_to_user(
+                    user.id,
+                    "voice_session_ready",
+                    {
+                        "session_uuid": active_session_uuid,
+                        "operating_mode": session.operating_mode,
+                        "preferred_language": session.preferred_language,
+                        "wake_word": settings.VOICE_WAKE_PHRASE,
+                        "audio_retained": False,
+                        "reset": True,
+                    },
+                )
             elif msg_type == "text_utterance":
                 try:
                     res = await transcribe_speech_pipeline(
                         db,
                         user_id=user.id,
-                        session_uuid=session.session_uuid,
+                        session_uuid=str(msg.get("session_uuid") or active_session_uuid),
                         text_hint=str(msg.get("text", "")),
                         language_hint=msg.get("language_hint"),
                     )
@@ -231,10 +253,15 @@ async def voice_websocket(
                     await voice_ws_manager.send_to_user(user.id, "voice_error", {"detail": str(exc)})
             elif msg_type == "chat_utterance":
                 try:
+                    if "session_uuid" in msg and msg.get("session_uuid") is None:
+                        session = create_or_resume_session(db, user_id=user.id)
+                        active_session_uuid = session.session_uuid
+                    elif msg.get("session_uuid"):
+                        active_session_uuid = str(msg["session_uuid"])
                     chat_res = await process_voice_chat_turn(
                         db,
                         user_id=user.id,
-                        session_uuid=str(msg.get("session_uuid") or session.session_uuid),
+                        session_uuid=active_session_uuid,
                         text=msg.get("text"),
                         audio_base64=msg.get("audio_base64"),
                         audio_format=str(msg.get("audio_format", "wav")),
@@ -243,6 +270,7 @@ async def voice_websocket(
                         language_hint=msg.get("language_hint"),
                         include_tts=bool(msg.get("include_tts", True)),
                     )
+                    active_session_uuid = str(chat_res["session_uuid"])
                     chat_payload = {
                         **chat_res,
                         "created_at": chat_res["created_at"].isoformat(),
@@ -257,7 +285,7 @@ async def voice_websocket(
                     await voice_ws_manager.send_to_user(
                         user.id,
                         "partial_transcript",
-                        {"text": partial_hint, "session_uuid": session.session_uuid},
+                        {"text": partial_hint, "session_uuid": active_session_uuid},
                     )
                     continue
                 try:
@@ -266,7 +294,7 @@ async def voice_websocket(
                     res = await transcribe_speech_pipeline(
                         db,
                         user_id=user.id,
-                        session_uuid=session.session_uuid,
+                        session_uuid=active_session_uuid,
                         raw_bytes=buf_bytes,
                         audio_base64=msg.get("audio_base64"),
                         audio_format=str(msg.get("audio_format", "wav")),

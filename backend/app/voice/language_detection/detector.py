@@ -31,6 +31,7 @@ MARATHI_DEVANAGARI_MARKERS = {
 
 MARATHI_ONLY_MARKERS = {
     "दिवे",
+    "दिवा",
     "हॉलमधले",
     "केले",
     "पाऊस",
@@ -38,7 +39,15 @@ MARATHI_ONLY_MARKERS = {
     "झालं",
     "झाला",
     "आहे",
+    "आहेत",
     "बेडरूमचा",
+    "पंख्याचा",
+    "सगळे",
+    "सगळी",
+    "कोणते",
+    "कोणता",
+    "वेग",
+    "लाव",
     "माझा",
     "तुझं",
     "खोलीतले",
@@ -56,6 +65,7 @@ HINDI_DEVANAGARI_MARKERS = {
     "होने",
     "वाली",
     "है",
+    "हैं",
     "क्या",
     "अरे",
     "अभी",
@@ -64,13 +74,31 @@ HINDI_DEVANAGARI_MARKERS = {
     "मैं",
     "घर",
     "बत्ती",
+    "बत्तियां",
+    "बत्तियाँ",
+    "लाइट",
+    "एसी",
+    "डिग्री",
+    "तापमान",
+    "सारी",
+    "सारे",
+    "सभी",
     "चालू",
     "कैसे",
     "मेरा",
     "कमरा",
+    "बेडरूम",
+    "हॉल",
+    "की",
+    "का",
+    "को",
+    "पर",
+    "गुड",
+    "नाइट",
+    "सीन",
 }
 
-SHARED_DEVANAGARI_TOKENS = {"चालू", "बंद", "कर", "पंखा"}
+SHARED_DEVANAGARI_TOKENS = {"चालू", "बंद", "कर", "पंखा", "लाइट", "एसी", "बेडरूम", "हॉल", "तापमान"}
 
 ROMAN_HINDI_TOKENS = {
     "kar",
@@ -150,12 +178,28 @@ ENGLISH_SMART_HOME_TOKENS = {
 _BOUND_L = r"(?<!\S)"
 _BOUND_R = r"(?=$|[\s,।?!.])"
 NORMALIZATION_MAP: list[tuple[str, str]] = [
-    (rf"{_BOUND_L}(?:pankha|पंखा){_BOUND_R}", "fan"),
-    (rf"{_BOUND_L}(?:batti|dive|दिवे|बत्ती){_BOUND_R}", "lights"),
+    (rf"{_BOUND_L}(?:pankha|पंखा|पंख्याचा){_BOUND_R}", "fan"),
+    (rf"{_BOUND_L}(?:batti|dive|दिवे|दिवा|बत्ती|बत्तियां|बत्तियाँ|लाइट){_BOUND_R}", "lights"),
+    (rf"{_BOUND_L}(?:एसी){_BOUND_R}", "ac"),
     (rf"{_BOUND_L}(?:हॉलमधले|हॉल){_BOUND_R}", "living room"),
     (rf"{_BOUND_L}(?:बेडरूमचा|बेडरूम){_BOUND_R}", "bedroom"),
-    (rf"{_BOUND_L}(?:chalu\s+kar(?:o|do|de)?|on\s+kar(?:\s+(?:do|de))?|चालू\s+कर(?:\s+(?:दो|दे))?|चालू\s+करा){_BOUND_R}", "turn on"),
+    (rf"{_BOUND_L}(?:किचन){_BOUND_R}", "kitchen"),
+    (rf"{_BOUND_L}(?:ऑफिस){_BOUND_R}", "office"),
+    (rf"{_BOUND_L}(?:सगळे|सगळी|सर्व|सारी|सारे|सभी|सब|sagale|sarva|sab|saare){_BOUND_R}", "all"),
+    (rf"{_BOUND_L}(?:वेग){_BOUND_R}", "speed"),
+    (rf"{_BOUND_L}(?:डिग्री|डिगरी){_BOUND_R}", "degrees"),
+    (rf"{_BOUND_L}(?:तापमान){_BOUND_R}", "temperature"),
+    (rf"{_BOUND_L}(?:कोणते|कोणता|कौनसे|कौन){_BOUND_R}", "which"),
+    (rf"{_BOUND_L}(?:चालू\s+आहेत|चालू\s+हैं){_BOUND_R}", "are on"),
+    (rf"{_BOUND_L}(?:मूवी\s+नाइट){_BOUND_R}", "movie night"),
+    (rf"{_BOUND_L}(?:गुड\s+नाइट|स्लीप){_BOUND_R}", "night"),
+    (rf"{_BOUND_L}(?:सीन|मोड){_BOUND_R}", "mode"),
+    (rf"{_BOUND_L}(?:तेज़|वेगवान){_BOUND_R}", "high"),
+    (rf"{_BOUND_L}(?:मध्यम){_BOUND_R}", "medium"),
+    (rf"{_BOUND_L}(?:धीमा|हळू){_BOUND_R}", "low"),
+    (rf"{_BOUND_L}(?:chalu\s+kar(?:o|do|de)?|on\s+kar(?:\s+(?:do|de))?|चालू\s+कर(?:\s+(?:दो|दे))?|चालू\s+करा|लाव){_BOUND_R}", "turn on"),
     (rf"{_BOUND_L}(?:band\s+kar(?:o|do|de)?|off\s+kar(?:\s+(?:do|de))?|बंद\s+कर(?:\s+(?:दो|दे))?|बंद\s+करा){_BOUND_R}", "turn off"),
+    (rf"{_BOUND_L}(?:कर\s+दो|करा|कर){_BOUND_R}", "set"),
     (rf"{_BOUND_L}(?:thoda\s+kam|थोड़ा\s+कम){_BOUND_R}", "decrease"),
     (rf"{_BOUND_L}(?:thoda\s+jyada|thoda\s+zyada){_BOUND_R}", "increase"),
     (rf"{_BOUND_L}(?:paus\s+padtoy\s+ka|बारिश\s+होने\s+वाली\s+है\s+क्या){_BOUND_R}", "weather rain check"),
@@ -305,7 +349,7 @@ def analyze_and_normalize_text(
         1 if any(w.endswith(("मधले", "चा", "ची", "चे", "तोय")) for w in tokens) else 0
     )
     hi_score = len(tokens & (HINDI_DEVANAGARI_MARKERS - SHARED_DEVANAGARI_TOKENS)) + (
-        1 if any(w in {"दो", "है", "हैं", "करो", "बत्ती"} for w in tokens) else 0
+        1 if any(w in {"दो", "है", "हैं", "करो", "बत्ती", "बत्तियां", "बत्तियाँ", "की", "का"} for w in tokens) else 0
     )
     has_mr_rom = bool(tokens & (ROMAN_MARATHI_TOKENS - {"chalu", "band", "kar"}))
     has_hi_rom = bool(tokens & ROMAN_HINDI_TOKENS)

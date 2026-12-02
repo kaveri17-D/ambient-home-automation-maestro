@@ -105,12 +105,18 @@ def create_or_resume_session(
     db: Session,
     *,
     user_id: int,
+    session_uuid: str | None = None,
     operating_mode: str | None = None,
     preferred_language: str | None = None,
 ) -> VoiceSession:
     pref = get_or_create_preferences(db, user_id)
+    candidate_uuid = str(session_uuid).strip() if session_uuid else ""
+    if candidate_uuid:
+        existing = db.scalar(select(VoiceSession).where(VoiceSession.session_uuid == candidate_uuid))
+        if existing is not None:
+            candidate_uuid = ""
     session = VoiceSession(
-        session_uuid=str(uuid.uuid4()),
+        session_uuid=candidate_uuid or str(uuid.uuid4()),
         user_id=user_id,
         operating_mode=operating_mode or pref.operating_mode,
         preferred_language=preferred_language or pref.preferred_language,
