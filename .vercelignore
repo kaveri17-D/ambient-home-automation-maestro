@@ -1,4 +1,12 @@
 .git
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!.env.local.example
+!**/.env.example
+!**/.env.local.example
 .venv
 backend/.venv
 backend/__pycache__
