@@ -2,7 +2,7 @@
 
 **Project:** Ambient Home Automation Maestro (Ziva AI Assistant)  
 **Target Environment:** Vercel Cloud Staging (`Preview`, `ENVIRONMENT=staging`, Neon PostgreSQL `neondb`, Gemini `gemini-3.5-flash-lite`)  
-**Staging Preview URL:** *(Updated with latest deployment URL in Final Delivery section; always open after signing into Vercel team `kaveri-d`)*
+**Staging Preview URL:** `https://ambient-home-automation-maestro-23czixuq7-kaveri-d.vercel.app` (`dpl_FLnxcDsDarSaLX5YCfACbYsr32jx`, commit `aecaf17`; open after signing into Vercel team `kaveri-d`)
 
 ---
 
