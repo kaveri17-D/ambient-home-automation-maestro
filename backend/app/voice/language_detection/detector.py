@@ -136,9 +136,20 @@ ROMAN_MARATHI_TOKENS = {
     "ahe",
     "kholi",
     "madhle",
+    "madhe",
     "chalu",
     "band",
     "kar",
+    "mala",
+    "majhya",
+    "maza",
+    "gharatil",
+    "mahiti",
+    "chi",
+    "cha",
+    "che",
+    "sanga",
+    "kuthe",
 }
 
 ENGLISH_SMART_HOME_TOKENS = {

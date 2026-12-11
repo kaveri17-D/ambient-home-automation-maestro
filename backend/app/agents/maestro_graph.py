@@ -8,7 +8,6 @@ import re
 import time
 from typing import Any, TypedDict
 
-from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
@@ -42,27 +41,6 @@ class MaestroState(TypedDict, total=False):
     response_text: str
     used_llm: bool
     blocked_reasons: list[str]
-
-
-def _get_llm(model_tier: str = "flash"):
-    settings = get_settings()
-    if not settings.gemini_configured:
-        return None
-    try:
-        from langchain_google_genai import ChatGoogleGenerativeAI
-
-        model_name = (
-            settings.GEMINI_PRO_MODEL if model_tier == "pro" else settings.GEMINI_FLASH_MODEL
-        )
-        return ChatGoogleGenerativeAI(
-            model=model_name,
-            google_api_key=settings.GEMINI_API_KEY,
-            temperature=0.1,
-            max_retries=1,
-        )
-    except Exception as exc:
-        logger.warning("Unable to initialize Gemini client: %s", exc)
-        return None
 
 
 def _deterministic_intent(text: str) -> str:
@@ -260,41 +238,55 @@ async def run_maestro_command(
         agents = list(state.get("agents_invoked") or [])
         agents.append("PlannerAgent")
         intent = state.get("intent", "general")
-        llm = _get_llm("pro" if intent == "scene_plan" else "flash")
-        if llm is not None and intent in {"device_control", "scene_plan"}:
-            try:
-                system_prompt = (
-                    "You are the PlannerAgent for Ambient Home Automation Maestro. "
-                    "Given the user command, available rooms, and devices, output STRICT JSON: "
-                    '{"summary": "...", "actions": [{"device_id": int, "is_on": bool, "state_payload": {}}]}. '
-                    "Only use existing device_id integers from the provided list."
-                )
-                user_msg = json.dumps(
-                    {
-                        "command": state["command_text"],
-                        "rooms": state["rooms_snapshot"],
-                        "devices": state["devices_snapshot"],
-                        "weather": state.get("weather_context", {}),
-                    }
-                )
-                ai_resp = await llm.ainvoke(
-                    [SystemMessage(content=system_prompt), HumanMessage(content=user_msg)]
-                )
-                content = str(ai_resp.content)
-                json_match = re.search(r"\{.*\}", content, re.DOTALL)
-                if json_match:
-                    parsed = json.loads(json_match.group(0))
-                    proposed = parsed.get("actions", [])
-                    summary = str(parsed.get("summary", "AI plan generated via Gemini."))
-                    if isinstance(proposed, list):
-                        return {
-                            "proposed_actions": proposed,
-                            "plan_summary": summary,
-                            "agents_invoked": agents,
-                            "used_llm": True,
+
+        if intent in {"device_control", "scene_plan"}:
+            from app.ai.provider_factory import ProviderManager
+            from app.ai.schemas import LLMMessage
+
+            provider_mgr = ProviderManager(get_settings())
+            if provider_mgr.get_llm_candidates(operating_mode="hybrid"):
+                try:
+                    system_prompt = (
+                        "You are the PlannerAgent for Ambient Home Automation Maestro. "
+                        "Given the user command, available rooms, and devices, output STRICT JSON: "
+                        '{"summary": "...", "actions": [{"device_id": int, "is_on": bool, "state_payload": {}}]}. '
+                        "Only use existing device_id integers from the provided list."
+                    )
+                    user_msg = json.dumps(
+                        {
+                            "command": state["command_text"],
+                            "rooms": state["rooms_snapshot"],
+                            "devices": state["devices_snapshot"],
+                            "weather": state.get("weather_context", {}),
                         }
-            except Exception as exc:
-                logger.warning("Gemini PlannerAgent fallback triggered: %s", exc)
+                    )
+                    ai_res, _ = await provider_mgr.call_first_available_llm(
+                        user_id=user_id,
+                        messages=[
+                            LLMMessage(role="system", content=system_prompt),
+                            LLMMessage(role="user", content=user_msg),
+                        ],
+                        tools=[],
+                        operating_mode="hybrid",
+                        temperature=0.1,
+                    )
+                    if ai_res is not None:
+                        json_match = re.search(r"\{.*\}", ai_res.reply_text, re.DOTALL)
+                        if json_match:
+                            parsed = json.loads(json_match.group(0))
+                            proposed = parsed.get("actions", [])
+                            summary = str(
+                                parsed.get("summary", f"AI plan generated via {ai_res.provider}:{ai_res.model}.")
+                            )
+                            if isinstance(proposed, list):
+                                return {
+                                    "proposed_actions": proposed,
+                                    "plan_summary": summary,
+                                    "agents_invoked": agents,
+                                    "used_llm": True,
+                                }
+                except Exception as exc:
+                    logger.warning("PlannerAgent LLM fallback triggered: %s", exc)
 
         actions, summary = _deterministic_plan(
             state["command_text"],

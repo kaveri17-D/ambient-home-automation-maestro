@@ -457,9 +457,14 @@ class VoiceChatResponse(BaseModel):
     intent: str
     resolved_context: dict[str, Any]
     actions_executed: list[dict[str, Any]]
+    tool_calls: list[dict[str, Any]] = Field(default_factory=list)
+    tool_execution_results: list[dict[str, Any]] = Field(default_factory=list)
     assistant_reply: str
     llm_provider: str
+    model_used: str = ""
     used_remote_llm: bool
+    clarification_required: bool = False
+    confirmation_required: bool = False
     tts_provider: str
     tts_audio_base64: str | None = None
     tts_mime_type: str | None = None

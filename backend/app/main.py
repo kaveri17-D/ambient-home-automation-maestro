@@ -88,6 +88,7 @@ async def health_check() -> dict[str, Any]:
             "mqtt": "connected" if mqtt_bridge.is_connected else "disconnected",
             "simulator": "running" if iot_simulator.is_enabled else "stopped",
             "ai_gemini": "configured" if settings.gemini_configured else "fallback_deterministic",
+            "ai_primary_provider": settings.AI_PRIMARY_PROVIDER,
             "ziva_voice": settings.VOICE_MODE if settings.VOICE_ENABLED else "disabled",
             "ziva_asr": effective_asr,
         },

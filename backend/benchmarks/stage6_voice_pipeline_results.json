@@ -1,0 +1,122 @@
+{
+  "tts_live_espeak": [
+    {
+      "id": "tts_en",
+      "lang": "en-IN",
+      "text": "Living room light is now on.",
+      "provider": "espeak-ng",
+      "latency_ms": 71.1,
+      "duration_s": 1.679,
+      "wav_bytes": 74108,
+      "vad_speech_detected": true
+    },
+    {
+      "id": "tts_hi",
+      "lang": "hi-IN",
+      "text": "पंखा बंद कर दिया है।",
+      "provider": "espeak-ng",
+      "latency_ms": 14.6,
+      "duration_s": 1.649,
+      "wav_bytes": 72748,
+      "vad_speech_detected": true
+    },
+    {
+      "id": "tts_mr",
+      "lang": "mr-IN",
+      "text": "हॉलमधले दिवे बंद केले.",
+      "provider": "espeak-ng",
+      "latency_ms": 22.5,
+      "duration_s": 1.806,
+      "wav_bytes": 79708,
+      "vad_speech_detected": true
+    }
+  ],
+  "asr_live_faster_whisper_human": [
+    {
+      "id": "hi_01",
+      "lang": "hi-IN",
+      "reference": "वर्षा",
+      "transcript": "बर्शा",
+      "provider": "faster_whisper_local",
+      "latency_ms": 4849.4,
+      "wer": 1.0,
+      "cer": 0.4
+    },
+    {
+      "id": "hi_02",
+      "lang": "hi-IN",
+      "reference": "बनाना",
+      "transcript": "बनाना",
+      "provider": "faster_whisper_local",
+      "latency_ms": 2219.9,
+      "wer": 0.0,
+      "cer": 0.0
+    },
+    {
+      "id": "mr_01",
+      "lang": "mr-IN",
+      "reference": "पाणीपुरी",
+      "transcript": "तुव्यागे सब से लोग पुर्ये ब्रेद्धाण मुदिं",
+      "provider": "faster_whisper_local",
+      "latency_ms": 3355.2,
+      "wer": 7.0,
+      "cer": 3.875
+    },
+    {
+      "id": "mr_03",
+      "lang": "mr-IN",
+      "reference": "वैद्य लावगण",
+      "transcript": "वे दिला उगरना",
+      "provider": "faster_whisper_local",
+      "latency_ms": 25818.2,
+      "wer": 1.5,
+      "cer": 0.7
+    },
+    {
+      "id": "en_02",
+      "lang": "en-IN",
+      "reference": "defiant",
+      "transcript": "Defiant.",
+      "provider": "faster_whisper_local",
+      "latency_ms": 1977.1,
+      "wer": 0.0,
+      "cer": 0.0
+    },
+    {
+      "id": "en_03",
+      "lang": "en-IN",
+      "reference": "preventative",
+      "transcript": "preventative.",
+      "provider": "faster_whisper_local",
+      "latency_ms": 2048.1,
+      "wer": 0.0,
+      "cer": 0.0
+    }
+  ],
+  "asr_synthetic_command": {
+    "reference": "Turn on living room light",
+    "transcript": "Turn on living room light.",
+    "latency_ms": 2068.1,
+    "wer": 0.0
+  },
+  "e2e_voice_loop": {
+    "http_status": 200,
+    "transcribed_utterance": "Turn on living room light.",
+    "llm_provider": "ollama:qwen3:4b-instruct",
+    "tts_provider": "espeak-ng",
+    "has_tts_audio": true,
+    "audio_retained": false,
+    "actions_executed": [
+      "Living Ambient Light"
+    ],
+    "db_light_is_on_after": true,
+    "assistant_reply": "Living room light is now on with brightness at 75% and warm white color temperature. 😊",
+    "wall_ms": 31632.3
+  },
+  "peak_process_rss_mb": 1437.5,
+  "indic_neural_status": {
+    "hf_token_set": false,
+    "indic_conformer_endpoint_set": false,
+    "neural_tts_endpoint_set": false
+  }
+}

@@ -55,6 +55,18 @@ class User(Base):
     voice_sessions: Mapped[list[VoiceSession]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    reminders: Mapped[list[ZivaReminder]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    alarms: Mapped[list[ZivaAlarm]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    timers: Mapped[list[ZivaTimer]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    tasks: Mapped[list[ZivaTask]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class Room(Base):
@@ -341,3 +353,76 @@ class VoiceTurn(Base):
     )
 
     session: Mapped[VoiceSession] = relationship(back_populates="turns")
+
+
+class ZivaReminder(Base):
+    __tablename__ = "ziva_reminders"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    due_at: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    is_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="reminders")
+
+
+class ZivaAlarm(Base):
+    __tablename__ = "ziva_alarms"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    label: Mapped[str] = mapped_column(String(120), default="Alarm", nullable=False)
+    time_of_day: Mapped[str] = mapped_column(String(16), nullable=False)
+    days_of_week: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="alarms")
+
+
+class ZivaTimer(Base):
+    __tablename__ = "ziva_timers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    label: Mapped[str] = mapped_column(String(120), default="Timer", nullable=False)
+    duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    ends_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="running", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    user: Mapped[User] = relationship(back_populates="timers")
+
+
+class ZivaTask(Base):
+    __tablename__ = "ziva_tasks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    priority: Mapped[str] = mapped_column(String(16), default="medium", nullable=False)
+    due_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    is_completed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="tasks")

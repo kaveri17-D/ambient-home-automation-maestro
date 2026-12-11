@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import io
 import logging
+import wave
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from typing import Any
 
 import httpx
 
@@ -150,8 +154,82 @@ class LocalFallbackASRAdapter(BaseASRAdapter):
         )
 
 
+_WHISPER_CACHE: dict[str, Any] = {}
+
+
+class FasterWhisperLocalASRAdapter(BaseASRAdapter):
+    """Offline workstation ASR adapter using CPU faster-whisper-small (lazy-imported)."""
+
+    _LANG_MAP = {
+        "hi-IN": "hi",
+        "hi-en": "hi",
+        "mr-IN": "mr",
+        "mr-en": "mr",
+        "en-IN": "en",
+    }
+
+    def __init__(self, model_size: str = "small") -> None:
+        self.model_size = model_size
+
+    def _transcribe_sync(self, frame: AudioFrame, language_hint: str | None) -> ASRResult:
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError:
+            return ASRResult(
+                text="",
+                provider="faster_whisper_unavailable",
+                status="asr_model_unconfigured",
+                confidence=0.0,
+                language_hint=language_hint,
+            )
+
+        model = _WHISPER_CACHE.get(self.model_size)
+        if model is None:
+            model = WhisperModel(self.model_size, device="cpu", compute_type="int8")
+            _WHISPER_CACHE[self.model_size] = model
+
+        if frame.audio_format == "pcm16":
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as wf:
+                wf.setnchannels(frame.channels or 1)
+                wf.setsampwidth(2)
+                wf.setframerate(frame.sample_rate or 16000)
+                wf.writeframes(frame.raw_bytes)
+            buf.seek(0)
+            audio_input: Any = buf
+        else:
+            audio_input = io.BytesIO(frame.raw_bytes)
+
+        hint_code = self._LANG_MAP.get(language_hint or "", None)
+        segs, info = model.transcribe(audio_input, language=hint_code, beam_size=1)
+        transcript = " ".join(s.text.strip() for s in segs).strip()
+        return ASRResult(
+            text=transcript,
+            provider="faster_whisper_local",
+            status="ok",
+            confidence=round(float(getattr(info, "language_probability", 0.0)), 4),
+            language_hint=hint_code or str(getattr(info, "language", "") or language_hint or "auto"),
+        )
+
+    async def transcribe(
+        self,
+        frame: AudioFrame,
+        *,
+        language_hint: str | None = None,
+        text_hint: str | None = None,
+    ) -> ASRResult:
+        res = await asyncio.to_thread(self._transcribe_sync, frame, language_hint)
+        if not res.text and text_hint and text_hint.strip() and res.status == "asr_model_unconfigured":
+            return await LocalFallbackASRAdapter().transcribe(
+                frame, language_hint=language_hint, text_hint=text_hint
+            )
+        return res
+
+
 def get_asr_adapter() -> BaseASRAdapter:
     settings = get_settings()
+    if settings.VOICE_ASR_PROVIDER == "faster_whisper_local" and not settings.is_vercel:
+        return FasterWhisperLocalASRAdapter(model_size="small")
     if settings.HF_TOKEN.strip() and settings.VOICE_ASR_PROVIDER in {"huggingface_router", "fallback"}:
         endpoint = (
             settings.VOICE_ASR_ENDPOINT.strip()

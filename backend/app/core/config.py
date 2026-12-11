@@ -56,10 +56,31 @@ class Settings(BaseSettings):
     # CORS
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
 
-    # AI Layer (Gemini 2.5 Pro / Flash)
+    # AI Layer (Gemini + Stage 5 Multi-Provider Conversational Brain)
     GEMINI_API_KEY: str = ""
-    GEMINI_PRO_MODEL: str = "gemini-2.5-pro"
-    GEMINI_FLASH_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_ENABLED: bool = True
+    GEMINI_PRO_MODEL: str = "gemini-3.5-flash"
+    GEMINI_FLASH_MODEL: str = "gemini-3.5-flash-lite"
+
+    OPENROUTER_API_KEY: str = ""
+    OPENROUTER_MODEL: str = "meta-llama/llama-3.3-70b-instruct:free"
+    OPENROUTER_ENABLED: bool = False
+
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "qwen3:4b-instruct"
+    OLLAMA_ENABLED: bool = False
+    OLLAMA_TIMEOUT_SECONDS: float = Field(default=90.0, ge=5.0, le=300.0)
+    OLLAMA_NUM_CTX: int = Field(default=8192, ge=1024, le=32768)
+    OLLAMA_THINK_LEVEL: Literal["off", "low", "medium", "high"] = "low"
+
+    AI_PRIMARY_PROVIDER: Literal["gemini", "openrouter", "ollama", "deterministic"] = "gemini"
+    AI_FALLBACK_PROVIDER: Literal["gemini", "openrouter", "ollama", "deterministic"] = "openrouter"
+    AI_LOCAL_PROVIDER: Literal["ollama", "deterministic"] = "ollama"
+    AI_CLOUD_FALLBACK_ENABLED: bool = False
+    AI_ALLOW_PAID_MODELS: bool = False
+    AI_DAILY_REQUEST_LIMIT: int = Field(default=40, ge=1, le=10000)
+    AI_REQUEST_TIMEOUT_SECONDS: float = Field(default=25.0, ge=2.0, le=120.0)
 
     # Optional Vector Memory (ChromaDB)
     ENABLE_CHROMADB: bool = False
@@ -87,7 +108,7 @@ class Settings(BaseSettings):
     VOICE_WAKE_PHRASE: str = "Hey Ziva"
     VOICE_MODE: Literal["hybrid", "local", "cloud"] = "hybrid"
     VOICE_ASR_PROVIDER: Literal[
-        "fallback", "indic_conformer_http", "whisper_http", "huggingface_router"
+        "fallback", "faster_whisper_local", "indic_conformer_http", "whisper_http", "huggingface_router"
     ] = "fallback"
     VOICE_ASR_MODEL: str = "openai/whisper-large-v3-turbo"
     VOICE_ASR_ENDPOINT: str = ""
@@ -104,9 +125,9 @@ class Settings(BaseSettings):
     VOICE_MAX_AUDIO_BYTES: int = 10_485_760
     VOICE_MAX_AUDIO_SECONDS: float = 60.0
 
-    @field_validator("HF_TOKEN")
+    @field_validator("HF_TOKEN", "GEMINI_API_KEY", "OPENROUTER_API_KEY")
     @classmethod
-    def clean_hf_token(cls, value: str) -> str:
+    def clean_secret_token(cls, value: str) -> str:
         return value.strip().strip("'\"")
 
     @field_validator("DATABASE_URL")
@@ -149,7 +170,19 @@ class Settings(BaseSettings):
 
     @property
     def gemini_configured(self) -> bool:
-        return bool(self.GEMINI_API_KEY and self.GEMINI_API_KEY.strip())
+        return bool(self.GEMINI_ENABLED and self.GEMINI_API_KEY and self.GEMINI_API_KEY.strip())
+
+    @property
+    def effective_gemini_model(self) -> str:
+        return self.GEMINI_MODEL.strip() or self.GEMINI_FLASH_MODEL
+
+    @property
+    def openrouter_configured(self) -> bool:
+        return bool(self.OPENROUTER_ENABLED and self.OPENROUTER_API_KEY and self.OPENROUTER_API_KEY.strip())
+
+    @property
+    def ollama_configured(self) -> bool:
+        return bool(self.OLLAMA_ENABLED and self.OLLAMA_BASE_URL and self.OLLAMA_BASE_URL.strip() and not self.is_vercel)
 
     def validate_startup(self) -> None:
         """Validate critical security and integration settings during startup."""

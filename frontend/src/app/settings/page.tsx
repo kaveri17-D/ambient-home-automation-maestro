@@ -1,15 +1,31 @@
 "use client";
 
-import React from "react";
-import { RefreshCw, Server } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Cpu, RefreshCw, Server, ShieldCheck } from "lucide-react";
 
 import { useAmbient } from "@/components/providers/ambient-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { api } from "@/lib/api";
+import type { AIProviderStatusReport } from "@/types/ambient";
 
 export default function SettingsPage() {
   const { health, user, wsConnected, refreshAll } = useAmbient();
+  const [aiStatus, setAiStatus] = useState<AIProviderStatusReport | null>(null);
+
+  const loadAiStatus = async () => {
+    try {
+      const status = await api.getAIProvidersStatus();
+      setAiStatus(status);
+    } catch {
+      setAiStatus(null);
+    }
+  };
+
+  useEffect(() => {
+    void loadAiStatus();
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -21,10 +37,17 @@ export default function SettingsPage() {
               System Health & Integration Status
             </CardTitle>
             <CardDescription>
-              Live FastAPI, PostgreSQL, Redis, Mosquitto MQTT, Simulator & Gemini Layer readiness
+              Live FastAPI, PostgreSQL, Redis, Mosquitto MQTT, Simulator &amp; Hybrid AI readiness
             </CardDescription>
           </div>
-          <Button size="sm" variant="outline" onClick={() => void refreshAll()}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              void refreshAll();
+              void loadAiStatus();
+            }}
+          >
             <RefreshCw className="h-4 w-4" />
             Refresh
           </Button>
@@ -57,9 +80,51 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      {aiStatus && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Cpu className="h-4 w-4 text-primary" />
+              Ziva Hybrid AI Providers (Stage 5.1 &amp; Stage 6)
+            </CardTitle>
+            <CardDescription>
+              Primary: {aiStatus.primary_provider} · Local Model: {aiStatus.local_model || "qwen3:4b"} · Cloud Fallback:{" "}
+              {aiStatus.cloud_fallback_enabled ? "enabled" : "local-private"} · Paid Models:{" "}
+              {aiStatus.allow_paid_models ? "allowed" : "blocked"}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {Object.entries(aiStatus.providers).map(([name, info]) => (
+                <div
+                  key={name}
+                  className="space-y-1.5 rounded-lg border border-border/70 bg-background/50 p-3 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold uppercase">{name}</span>
+                    <Badge variant={info.available ? "success" : "secondary"}>
+                      {info.available ? "available" : "unavailable"}
+                    </Badge>
+                  </div>
+                  <p className="text-muted-foreground">Model: {info.model || "—"}</p>
+                  {info.reason && <p className="text-[11px] text-amber-300">{info.reason}</p>}
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <ShieldCheck className="h-4 w-4 text-emerald-400" />
+              <span>
+                Remote Budget Today: {aiStatus.usage.remote_requests_today}/{aiStatus.usage.daily_request_limit} · Last
+                Active Provider: {aiStatus.usage.last_provider || "none"} ({aiStatus.usage.last_model || "—"})
+              </span>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader>
-          <CardTitle>Account & ESP32 MQTT Contract</CardTitle>
+          <CardTitle>Account &amp; ESP32 MQTT Contract</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-xs text-muted-foreground">
           <p>

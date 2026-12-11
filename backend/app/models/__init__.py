@@ -14,6 +14,10 @@ from app.models.domain import (
     VoicePreference,
     VoiceSession,
     VoiceTurn,
+    ZivaAlarm,
+    ZivaReminder,
+    ZivaTask,
+    ZivaTimer,
 )
 
 __all__ = [
@@ -30,4 +34,8 @@ __all__ = [
     "VoicePreference",
     "VoiceSession",
     "VoiceTurn",
+    "ZivaAlarm",
+    "ZivaReminder",
+    "ZivaTask",
+    "ZivaTimer",
 ]

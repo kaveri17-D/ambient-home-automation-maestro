@@ -241,13 +241,87 @@ export interface VoiceChatResult {
     is_on: boolean;
     state_payload?: Record<string, unknown>;
   }>;
+  tool_calls?: Array<{
+    id: string;
+    name: string;
+    arguments?: Record<string, unknown>;
+  }>;
+  tool_execution_results?: Array<{
+    tool_call_id: string;
+    name: string;
+    status: string;
+    data?: Record<string, unknown>;
+    error?: string | null;
+  }>;
   assistant_reply: string;
   llm_provider: string;
+  model_used?: string;
   used_remote_llm: boolean;
+  clarification_required?: boolean;
+  confirmation_required?: boolean;
   tts_provider: string;
   tts_audio_base64: string | null;
   tts_mime_type: string | null;
   audio_retained: boolean;
   latency_ms: number;
   created_at: string;
+}
+
+export interface AIChatResult {
+  response_text: string;
+  detected_language: string;
+  response_language: string;
+  code_switched: boolean;
+  provider_used: string;
+  model_used: string;
+  used_remote_llm: boolean;
+  intent: string;
+  tool_calls: Array<{ id: string; name: string; arguments?: Record<string, unknown> }>;
+  tool_execution_results: Array<{
+    tool_call_id: string;
+    name: string;
+    status: string;
+    data?: Record<string, unknown>;
+    error?: string | null;
+  }>;
+  actions_executed: VoiceChatResult["actions_executed"];
+  clarification_required: boolean;
+  confirmation_required: boolean;
+  session_id: string;
+  turn_id: number;
+  latency_ms: number;
+  tts_provider: string;
+  tts_audio_base64: string | null;
+  tts_mime_type: string | null;
+  created_at: string;
+}
+
+export interface AIProviderStatusReport {
+  primary_provider: string;
+  fallback_provider: string;
+  local_provider: string;
+  local_model?: string;
+  cloud_model?: string;
+  cloud_fallback_enabled?: boolean;
+  allow_paid_models: boolean;
+  request_timeout_seconds: number;
+  ollama_timeout_seconds?: number;
+  providers: Record<
+    string,
+    {
+      configured?: boolean;
+      available?: boolean;
+      model?: string;
+      model_pulled?: boolean;
+      reason?: string;
+    }
+  >;
+  usage: {
+    date_utc: string;
+    daily_request_limit: number;
+    remote_requests_today: number;
+    remaining_budget_today: number;
+    last_provider?: string | null;
+    last_model?: string | null;
+  };
 }

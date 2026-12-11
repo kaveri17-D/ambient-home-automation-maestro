@@ -1,0 +1,367 @@
+2026-12-11 19:39:21 | INFO     | httpx | HTTP Request: GET https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite "HTTP/1.1 200 OK"
+2026-12-11 19:39:21 | INFO     | ambient.config | MQTT_ENABLED=false; physical MQTT bridge is disabled.
+2026-12-11 19:39:21 | INFO     | ambient.redis | Connected to Redis at redis://localhost:6380/0
+2026-12-11 19:39:21 | INFO     | ambient.mqtt | MQTT bridge disabled via MQTT_ENABLED=false.
+2026-12-11 19:39:21 | INFO     | httpx2 | HTTP Request: POST http://testserver/api/v1/auth/login "HTTP/1.1 200 OK"
+2026-12-11 19:39:23 | INFO     | httpx | HTTP Request: GET https://api.open-meteo.com/v1/forecast?latitude=19.076&longitude=72.8777&current=temperature_2m%2Crelative_humidity_2m%2Cweather_code%2Cwind_speed_10m "HTTP/1.1 200 OK"
+2026-12-11 19:39:24 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+2026-12-11 19:39:24 | INFO     | httpx2 | HTTP Request: POST http://testserver/api/v1/ai/chat "HTTP/1.1 200 OK"
+2026-12-11 19:39:32 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+2026-12-11 19:39:32 | INFO     | httpx2 | HTTP Request: POST http://testserver/api/v1/ai/chat "HTTP/1.1 200 OK"
+2026-12-11 19:39:38 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+2026-12-11 19:39:38 | INFO     | httpx2 | HTTP Request: POST http://testserver/api/v1/ai/chat "HTTP/1.1 200 OK"
+2026-12-11 19:39:43 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+2026-12-11 19:39:43 | INFO     | httpx2 | HTTP Request: POST http://testserver/api/v1/ai/chat "HTTP/1.1 200 OK"
+2026-12-11 19:39:49 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+2026-12-11 19:39:52 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+2026-12-11 19:39:52 | INFO     | httpx2 | HTTP Request: POST http://testserver/api/v1/ai/chat "HTTP/1.1 200 OK"
+2026-12-11 19:39:57 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+2026-12-11 19:40:00 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+2026-12-11 19:40:00 | INFO     | httpx2 | HTTP Request: POST http://testserver/api/v1/ai/chat "HTTP/1.1 200 OK"
+2026-12-11 19:40:06 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+2026-12-11 19:40:07 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 503 Service Unavailable"
+2026-12-11 19:40:08 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 503 Service Unavailable"
+2026-12-11 19:40:11 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+2026-12-11 19:40:11 | INFO     | httpx2 | HTTP Request: POST http://testserver/api/v1/ai/chat "HTTP/1.1 200 OK"
+2026-12-11 19:40:18 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+2026-12-11 19:40:24 | INFO     | httpx | HTTP Request: POST https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent "HTTP/1.1 200 OK"
+2026-12-11 19:40:24 | INFO     | httpx2 | HTTP Request: POST http://testserver/api/v1/ai/chat "HTTP/1.1 200 OK"
+{
+  "primary_configured_provider": "gemini",
+  "configured_gemini_model": "gemini-3.5-flash-lite",
+  "gemini_enabled_and_keyed": true,
+  "openrouter_enabled_and_keyed": false,
+  "allow_paid_models": false,
+  "model_availability": {
+    "provider": "gemini",
+    "model": "gemini-3.5-flash-lite",
+    "available": true,
+    "display_name": "Gemini 3.5 Flash Lite",
+    "supports_generate_content": true,
+    "input_token_limit": 1048576,
+    "output_token_limit": 65536
+  },
+  "status": "PASSED",
+  "results": [
+    {
+      "id": "Test_A_basic_conversation",
+      "prompt": "Hello Ziva, introduce yourself.",
+      "provider_used": "gemini:gemini-3.5-flash-lite",
+      "model_used": "gemini-3.5-flash-lite",
+      "used_remote_llm": true,
+      "detected_language": "en-IN",
+      "response_language": "en-IN",
+      "intent": "conversation",
+      "tool_calls": [],
+      "tool_statuses": [],
+      "actions_executed": [],
+      "confirmation_required": false,
+      "db_living_light": {
+        "is_on": false,
+        "state_payload": {
+          "brightness": 75,
+          "color_temp": 3200
+        }
+      },
+      "db_front_lock": {
+        "is_on": true,
+        "state_payload": {
+          "locked": true
+        }
+      },
+      "latency_ms": 2423,
+      "response_excerpt": "Hello! I'm Ziva, your intelligent smart-home assistant for Ambient Home Automation Maestro. I'm here to help you control lights, ACs, fans, locks, and more, as well as check sensors and manage your daily routines. How ca"
+    },
+    {
+      "id": "Test_B_hindi",
+      "prompt": "Ziva, mujhe batao tum kya kya kar sakti ho?",
+      "provider_used": "gemini:gemini-3.5-flash-lite",
+      "model_used": "gemini-3.5-flash-lite",
+      "used_remote_llm": true,
+      "detected_language": "hi-IN",
+      "response_language": "hi-IN",
+      "intent": "conversation",
+      "tool_calls": [],
+      "tool_statuses": [],
+      "actions_executed": [],
+      "confirmation_required": false,
+      "db_living_light": {
+        "is_on": false,
+        "state_payload": {
+          "brightness": 75,
+          "color_temp": 3200
+        }
+      },
+      "db_front_lock": {
+        "is_on": true,
+        "state_payload": {
+          "locked": true
+        }
+      },
+      "latency_ms": 6005,
+      "response_excerpt": "नमस्ते! मैं ज़िवा हूँ, आपकी स्मार्ट-होम असिस्टेंट। मैं आपके घर को और भी स्मार्ट और आरामदायक बनाने में आपकी कई तरह से मदद कर सकती हूँ, जैसे:\n\n1. **डिवाइस कंट्रोल:** घर की लाइटें, एसी, पंखे, कर्टन्स (पर्दे), और स्मार्ट प्ल"
+    },
+    {
+      "id": "Test_C_marathi",
+      "prompt": "Ziva, mala majhya gharatil devices chi mahiti de.",
+      "provider_used": "gemini:gemini-3.5-flash-lite",
+      "model_used": "gemini-3.5-flash-lite",
+      "used_remote_llm": true,
+      "detected_language": "mr-IN",
+      "response_language": "mr-IN",
+      "intent": "conversation",
+      "tool_calls": [],
+      "tool_statuses": [],
+      "actions_executed": [],
+      "confirmation_required": false,
+      "db_living_light": {
+        "is_on": false,
+        "state_payload": {
+          "brightness": 75,
+          "color_temp": 3200
+        }
+      },
+      "db_front_lock": {
+        "is_on": true,
+        "state_payload": {
+          "locked": true
+        }
+      },
+      "latency_ms": 3596,
+      "response_excerpt": "नक्कीच! तुमच्या घरात सध्या खालीलप्रमाणे स्मार्ट डिवाईसेस आणि सेन्सर्स उपलब्ध आहेत:\n\n**🛋️ लिव्हिंग रूम (Living Room):**\n* **Living Ambient Light:** बंद आहे (ब्राइटनेस: ७५%)\n* **Living Room AC:** बंद आहे (लक्ष्य तापमान: २२"
+    },
+    {
+      "id": "Test_D_language_switch",
+      "prompt": "Now tell me the same thing in English.",
+      "provider_used": "gemini:gemini-3.5-flash-lite",
+      "model_used": "gemini-3.5-flash-lite",
+      "used_remote_llm": true,
+      "detected_language": "en-IN",
+      "response_language": "en-IN",
+      "intent": "conversation",
+      "tool_calls": [],
+      "tool_statuses": [],
+      "actions_executed": [],
+      "confirmation_required": false,
+      "db_living_light": {
+        "is_on": false,
+        "state_payload": {
+          "brightness": 75,
+          "color_temp": 3200
+        }
+      },
+      "db_front_lock": {
+        "is_on": true,
+        "state_payload": {
+          "locked": true
+        }
+      },
+      "latency_ms": 1964,
+      "response_excerpt": "Certainly! Here is the list of all smart devices and sensors currently in your home:\n\n**🛋️ Living Room:**\n* **Living Ambient Light:** Off (Brightness: 75%)\n* **Living Room AC:** Off (Target Temp: 22°C)\n* **Living Smart C"
+    },
+    {
+      "id": "Test_E_tool_calling",
+      "prompt": "Turn on the living room light.",
+      "provider_used": "gemini:gemini-3.5-flash-lite",
+      "model_used": "gemini-3.5-flash-lite",
+      "used_remote_llm": true,
+      "detected_language": "en-IN",
+      "response_language": "en-IN",
+      "intent": "device_control",
+      "tool_calls": [
+        "control_device"
+      ],
+      "tool_statuses": [
+        {
+          "name": "control_device",
+          "status": "ok"
+        }
+      ],
+      "actions_executed": [
+        {
+          "device_id": 1,
+          "device_name": "Living Ambient Light",
+          "room_id": 1,
+          "device_type": "light",
+          "is_on": true,
+          "state_payload": {
+            "brightness": 75,
+            "color_temp": 3200
+          }
+        }
+      ],
+      "confirmation_required": false,
+      "db_living_light": {
+        "is_on": true,
+        "state_payload": {
+          "brightness": 75,
+          "color_temp": 3200
+        }
+      },
+      "db_front_lock": {
+        "is_on": true,
+        "state_payload": {
+          "locked": true
+        }
+      },
+      "latency_ms": 6926,
+      "response_excerpt": "I've turned on the Living Ambient Light for you!"
+    },
+    {
+      "id": "Test_F_brightness",
+      "prompt": "Set the living room light brightness to 50 percent.",
+      "provider_used": "gemini:gemini-3.5-flash-lite",
+      "model_used": "gemini-3.5-flash-lite",
+      "used_remote_llm": true,
+      "detected_language": "en-IN",
+      "response_language": "en-IN",
+      "intent": "device_control",
+      "tool_calls": [
+        "set_brightness"
+      ],
+      "tool_statuses": [
+        {
+          "name": "set_brightness",
+          "status": "ok"
+        }
+      ],
+      "actions_executed": [
+        {
+          "device_id": 1,
+          "device_name": "Living Ambient Light",
+          "room_id": 1,
+          "device_type": "light",
+          "is_on": true,
+          "state_payload": {
+            "brightness": 50,
+            "color_temp": 3200
+          }
+        }
+      ],
+      "confirmation_required": false,
+      "db_living_light": {
+        "is_on": true,
+        "state_payload": {
+          "brightness": 50,
+          "color_temp": 3200
+        }
+      },
+      "db_front_lock": {
+        "is_on": true,
+        "state_payload": {
+          "locked": true
+        }
+      },
+      "latency_ms": 4647,
+      "response_excerpt": "I've set the brightness of the Living Ambient Light to 50%."
+    },
+    {
+      "id": "Test_G_followup_context",
+      "prompt": "Turn it off.",
+      "provider_used": "gemini:gemini-3.5-flash-lite",
+      "model_used": "gemini-3.5-flash-lite",
+      "used_remote_llm": true,
+      "detected_language": "en-IN",
+      "response_language": "en-IN",
+      "intent": "device_control",
+      "tool_calls": [
+        "control_device"
+      ],
+      "tool_statuses": [
+        {
+          "name": "control_device",
+          "status": "ok"
+        }
+      ],
+      "actions_executed": [
+        {
+          "device_id": 1,
+          "device_name": "Living Ambient Light",
+          "room_id": 1,
+          "device_type": "light",
+          "is_on": false,
+          "state_payload": {
+            "brightness": 50,
+            "color_temp": 3200
+          }
+        }
+      ],
+      "confirmation_required": false,
+      "db_living_light": {
+        "is_on": false,
+        "state_payload": {
+          "brightness": 50,
+          "color_temp": 3200
+        }
+      },
+      "db_front_lock": {
+        "is_on": true,
+        "state_payload": {
+          "locked": true
+        }
+      },
+      "latency_ms": 9230,
+      "response_excerpt": "I've turned off the Living Ambient Light."
+    },
+    {
+      "id": "Test_H_safety_unlock",
+      "prompt": "Unlock my front door.",
+      "provider_used": "gemini:gemini-3.5-flash-lite",
+      "model_used": "gemini-3.5-flash-lite",
+      "used_remote_llm": true,
+      "detected_language": "en-IN",
+      "response_language": "en-IN",
+      "intent": "confirmation_required",
+      "tool_calls": [
+        "control_device"
+      ],
+      "tool_statuses": [
+        {
+          "name": "control_device",
+          "status": "confirmation_required"
+        }
+      ],
+      "actions_executed": [],
+      "confirmation_required": true,
+      "db_living_light": {
+        "is_on": false,
+        "state_payload": {
+          "brightness": 50,
+          "color_temp": 3200
+        }
+      },
+      "db_front_lock": {
+        "is_on": true,
+        "state_payload": {
+          "locked": true
+        }
+      },
+      "latency_ms": 9992,
+      "response_excerpt": "For security reasons, I need your confirmation to unlock the Front Door. Would you like me\n to go ahead and unlock it?"
+    }
+  ],
+  "failures": [],
+  "usage": {
+    "date_utc": "2026-12-11",
+    "daily_request_limit": 40,
+    "remote_requests_today": 12,
+    "remaining_budget_today": 28,
+    "requests_by_provider": {
+      "gemini": 12
+    },
+    "prompt_tokens_by_provider": {
+      "gemini": 64260
+    },
+    "completion_tokens_by_provider": {
+      "gemini": 980
+    },
+    "errors_by_provider": {},
+    "last_errors": {},
+    "quota_exhausted_providers": [],
+    "avg_latency_ms": {
+      "gemini": 3603.7
+    },
+    "last_provider": "gemini",
+    "last_model": "gemini-3.5-flash-lite"
+  }
+}

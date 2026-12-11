@@ -1,5 +1,7 @@
 import type {
+  AIChatResult,
   AICommandResponse,
+  AIProviderStatusReport,
   AutomationExecution,
   AutomationRule,
   Device,
@@ -243,7 +245,19 @@ export const api = {
       method: "POST",
     }),
 
-  // AI Maestro
+  // AI Maestro & Stage 5 Ziva Chat
+  aiChat: (payload: {
+    message: string;
+    session_id?: string | null;
+    language?: string;
+    context_ref?: string;
+    include_tts?: boolean;
+  }) =>
+    request<AIChatResult>("/api/v1/ai/chat", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getAIProvidersStatus: () => request<AIProviderStatusReport>("/api/v1/ai/providers/status"),
   sendAICommand: (command: string, input_mode: "text" | "voice" = "text") =>
     request<AICommandResponse>("/api/v1/ai/command", {
       method: "POST",
