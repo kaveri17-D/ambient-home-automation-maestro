@@ -302,6 +302,9 @@ def test_google_new_user_registration_handoff_me_and_returning_login(
     assert captured["token_form"]["code_verifier"]
     assert captured["verified_audience"] == TEST_GOOGLE_CLIENT_ID
 
+    captured_handoff = oauth_client.cookies.get(google_oauth.OAUTH_HANDOFF_COOKIE_NAME)
+    assert captured_handoff
+
     exchange_resp = oauth_client.post("/api/v1/auth/google/exchange")
     assert exchange_resp.status_code == 200, exchange_resp.text
     token_data = exchange_resp.json()
@@ -309,9 +312,14 @@ def test_google_new_user_registration_handoff_me_and_returning_login(
     assert token_data["user"]["email"] == "new.google.user@gmail.com"
     assert token_data["user"]["full_name"] == "Aarav Deshmukh"
 
-    # Handoff cookie cannot be reused after exchange clears it
+    # Handoff cookie cannot be reused after exchange clears it OR replayed manually
     reuse_resp = oauth_client.post("/api/v1/auth/google/exchange")
     assert reuse_resp.status_code == 401
+    replay_resp = oauth_client.post(
+        "/api/v1/auth/google/exchange",
+        cookies={google_oauth.OAUTH_HANDOFF_COOKIE_NAME: captured_handoff},
+    )
+    assert replay_resp.status_code == 401
 
     # /auth/me works identically with issued JWT
     me_resp = oauth_client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {access_token}"})

@@ -6,6 +6,7 @@ import base64
 import hashlib
 import logging
 import secrets
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -37,6 +38,22 @@ OAUTH_HANDOFF_COOKIE_NAME = "ziva_oauth_handoff"
 OAUTH_STATE_TTL_SECONDS = 600
 OAUTH_HANDOFF_TTL_SECONDS = 120
 OAUTH_COOKIE_PATH = "/api/v1/auth"
+
+_HANDOFF_JTI_LOCK = threading.Lock()
+_CONSUMED_HANDOFF_JTIS: dict[str, float] = {}
+
+
+def _consume_handoff_jti(jti: str, *, exp_ts: float) -> bool:
+    """Record a single-use handoff JTI; returns False if already consumed."""
+    now_ts = datetime.now(UTC).timestamp()
+    with _HANDOFF_JTI_LOCK:
+        expired = [k for k, expires_at in _CONSUMED_HANDOFF_JTIS.items() if expires_at < now_ts]
+        for k in expired:
+            _CONSUMED_HANDOFF_JTIS.pop(k, None)
+        if jti in _CONSUMED_HANDOFF_JTIS:
+            return False
+        _CONSUMED_HANDOFF_JTIS[jti] = exp_ts
+        return True
 
 
 class GoogleOAuthError(Exception):
@@ -636,11 +653,19 @@ def exchange_oauth_handoff_cookie(
             audience="ziva_oauth_handoff",
         )
         user_id = int(payload["sub"])
-    except (jwt.PyJWTError, KeyError, ValueError) as exc:
+        jti = str(payload.get("jti") or "").strip()
+        exp_ts = float(payload["exp"])
+    except (jwt.PyJWTError, KeyError, TypeError, ValueError) as exc:
         raise GoogleOAuthVerificationError(
             "Google sign-in handoff session has expired. Please try again.",
             code="expired_handoff",
         ) from exc
+
+    if not jti or not _consume_handoff_jti(jti, exp_ts=exp_ts):
+        raise GoogleOAuthVerificationError(
+            "Google sign-in handoff token has already been used.",
+            code="replayed_handoff",
+        )
 
     user = db.get(User, user_id)
     if user is None or not user.is_active:
