@@ -40,7 +40,10 @@ class Settings(BaseSettings):
     DATABASE_URL: str = Field(
         default_factory=lambda: (
             "sqlite:////tmp/ambient.db"
-            if (os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+            if (
+                (os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+                and os.getenv("ENVIRONMENT", "development").strip().lower() == "development"
+            )
             else "postgresql+psycopg://ambient:ambient_local_dev_password@localhost:5433/ambient_maestro"
         )
     )
@@ -152,16 +155,21 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         origins = [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
-        vercel_url = os.getenv("VERCEL_URL", "").strip()
-        if vercel_url:
-            origin = vercel_url if vercel_url.startswith("http") else f"https://{vercel_url}"
-            if origin not in origins:
-                origins.append(origin)
+        for env_name in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+            vercel_host = os.getenv(env_name, "").strip()
+            if vercel_host:
+                origin = vercel_host if vercel_host.startswith("http") else f"https://{vercel_host}"
+                if origin not in origins:
+                    origins.append(origin)
         return origins
 
     def model_post_init(self, __context: object) -> None:
         if self.is_vercel:
-            if "DATABASE_URL" not in os.environ and "localhost" in self.DATABASE_URL:
+            if (
+                self.ENVIRONMENT == "development"
+                and "DATABASE_URL" not in os.environ
+                and "localhost" in self.DATABASE_URL
+            ):
                 self.DATABASE_URL = "sqlite:////tmp/ambient.db"
             if "MQTT_ENABLED" not in os.environ:
                 self.MQTT_ENABLED = False
@@ -194,6 +202,16 @@ class Settings(BaseSettings):
             ):
                 raise RuntimeError(
                     f"JWT_SECRET_KEY must be a strong secret (>= 32 chars) in {self.ENVIRONMENT}."
+                )
+            if self.DATABASE_URL.startswith("sqlite"):
+                raise RuntimeError(
+                    f"DATABASE_URL must point to PostgreSQL (not SQLite) in {self.ENVIRONMENT}."
+                )
+            if self.is_vercel and (
+                "localhost" in self.DATABASE_URL or "127.0.0.1" in self.DATABASE_URL
+            ):
+                raise RuntimeError(
+                    f"DATABASE_URL must point to a persistent cloud PostgreSQL host in Vercel {self.ENVIRONMENT}."
                 )
         elif self.JWT_SECRET_KEY in INSECURE_JWT_PLACEHOLDERS:
             logger.warning(

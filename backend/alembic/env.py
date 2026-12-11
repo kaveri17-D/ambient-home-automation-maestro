@@ -9,20 +9,20 @@ from sqlalchemy import engine_from_config, pool
 import app.models  # noqa: F401 - register all ORM models
 from alembic import context
 from app.core.config import get_settings
-from app.core.database import Base
+from app.core.database import Base, _postgres_connect_args
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 settings = get_settings()
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
-    url = config.get_main_option("sqlalchemy.url")
+    url = settings.DATABASE_URL
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -38,6 +38,7 @@ def run_migrations_online() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=_postgres_connect_args(settings.DATABASE_URL),
     )
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)

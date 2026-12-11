@@ -594,3 +594,53 @@ def test_hf_asr_adapter_and_ogg_audio_validation(
         assert r_fact["actions_executed"] == []
     finally:
         get_settings.cache_clear()
+
+
+def test_staging_postgresql_and_cors_hardening(monkeypatch: pytest.MonkeyPatch):
+    """Staging/Production must require non-SQLite PostgreSQL, strong JWT, SSL, and NullPool on Vercel."""
+    from sqlalchemy.pool import NullPool
+
+    from app.core.config import Settings
+    from app.core.database import _postgres_connect_args, build_engine
+
+    strong_jwt = "staging-secret-key-at-least-thirty-two-characters-long"
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("ENVIRONMENT", "staging")
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.setenv("VERCEL_URL", "ambient-staging.vercel.app")
+    monkeypatch.setenv("VERCEL_BRANCH_URL", "ambient-git-main-staging.vercel.app")
+
+    s_missing_db = Settings(_env_file=None, JWT_SECRET_KEY=strong_jwt)
+    assert not s_missing_db.DATABASE_URL.startswith("sqlite")
+    with pytest.raises(RuntimeError, match="cloud PostgreSQL"):
+        s_missing_db.validate_startup()
+
+    s_sqlite_db = Settings(
+        _env_file=None,
+        ENVIRONMENT="staging",
+        DATABASE_URL="sqlite:////tmp/should_fail.db",
+        JWT_SECRET_KEY=strong_jwt,
+    )
+    with pytest.raises(RuntimeError, match="not SQLite"):
+        s_sqlite_db.validate_startup()
+
+    s_pg = Settings(
+        _env_file=None,
+        ENVIRONMENT="staging",
+        DATABASE_URL="postgresql://user:p%40ss@ep-cool-host.us-east-2.aws.neon.tech/neondb",
+        JWT_SECRET_KEY=strong_jwt,
+    )
+    s_pg.validate_startup()
+    assert s_pg.DATABASE_URL.startswith("postgresql+psycopg://")
+    assert "https://ambient-staging.vercel.app" in s_pg.cors_origin_list
+    assert "https://ambient-git-main-staging.vercel.app" in s_pg.cors_origin_list
+    assert "*" not in s_pg.cors_origin_list
+
+    assert _postgres_connect_args(s_pg.DATABASE_URL) == {"sslmode": "require"}
+    assert _postgres_connect_args(s_pg.DATABASE_URL + "?sslmode=verify-full") == {}
+
+    eng = build_engine(s_pg.DATABASE_URL)
+    try:
+        assert isinstance(eng.pool, NullPool)
+    finally:
+        eng.dispose()
