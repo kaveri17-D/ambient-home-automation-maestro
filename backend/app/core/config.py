@@ -57,6 +57,12 @@ class Settings(BaseSettings):
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
 
+    # Google OAuth 2.0 / OpenID Connect (backend-only credentials)
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = ""
+    FRONTEND_URL: str = ""
+
     # CORS
     CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
 
@@ -129,7 +135,13 @@ class Settings(BaseSettings):
     VOICE_MAX_AUDIO_BYTES: int = 10_485_760
     VOICE_MAX_AUDIO_SECONDS: float = 60.0
 
-    @field_validator("HF_TOKEN", "GEMINI_API_KEY", "OPENROUTER_API_KEY")
+    @field_validator(
+        "HF_TOKEN",
+        "GEMINI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "GOOGLE_CLIENT_ID",
+        "GOOGLE_CLIENT_SECRET",
+    )
     @classmethod
     def clean_secret_token(cls, value: str) -> str:
         return value.strip().strip("'\"")
@@ -192,6 +204,10 @@ class Settings(BaseSettings):
     @property
     def ollama_configured(self) -> bool:
         return bool(self.OLLAMA_ENABLED and self.OLLAMA_BASE_URL and self.OLLAMA_BASE_URL.strip() and not self.is_vercel)
+
+    @property
+    def google_oauth_configured(self) -> bool:
+        return bool(self.GOOGLE_CLIENT_ID and self.GOOGLE_CLIENT_SECRET)
 
     def validate_startup(self) -> None:
         """Validate critical security and integration settings during startup."""

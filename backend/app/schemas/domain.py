@@ -47,6 +47,18 @@ class TokenResponse(BaseModel):
     user: UserRead
 
 
+class GoogleAuthStatusResponse(BaseModel):
+    enabled: bool
+    client_configured: bool
+    redirect_uri: str
+    scopes: list[str]
+
+
+class GoogleLoginUrlResponse(BaseModel):
+    authorization_url: str
+    redirect_uri: str
+
+
 # ------------------------------------------------------------------------------
 # Room Schemas
 # ------------------------------------------------------------------------------

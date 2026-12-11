@@ -7,6 +7,7 @@ import type {
   Device,
   DeviceEvent,
   EnergyInsights,
+  GoogleAuthStatus,
   NotificationItem,
   Room,
   SafetyInsights,
@@ -112,7 +113,11 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
     if (res.status === 401 && typeof window !== "undefined") {
       setStoredToken(null);
-      if (!path.startsWith("/api/v1/auth/login") && !path.startsWith("/api/v1/auth/register")) {
+      if (
+        !path.startsWith("/api/v1/auth/login") &&
+        !path.startsWith("/api/v1/auth/register") &&
+        !path.startsWith("/api/v1/auth/google/exchange")
+      ) {
         window.dispatchEvent(new CustomEvent("ambient:unauthorized"));
       }
     }
@@ -138,6 +143,26 @@ export const api = {
     request<TokenResponse>("/api/v1/auth/register", {
       method: "POST",
       body: JSON.stringify({ email, full_name, password }),
+    }),
+  logout: () =>
+    request<{ detail: string }>("/api/v1/auth/logout", {
+      method: "POST",
+      credentials: "include",
+    }),
+  getGoogleAuthStatus: () => request<GoogleAuthStatus>("/api/v1/auth/google/status"),
+  getGoogleLoginRedirectUrl: (returnTo: "/login" | "/register") => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const params = new URLSearchParams({
+      redirect: "true",
+      return_to: returnTo,
+      ...(origin ? { frontend_origin: origin } : {}),
+    });
+    return `${getApiBaseUrl()}/api/v1/auth/google/login?${params.toString()}`;
+  },
+  exchangeGoogleOAuth: () =>
+    request<TokenResponse>("/api/v1/auth/google/exchange", {
+      method: "POST",
+      credentials: "include",
     }),
   me: () => request<User>("/api/v1/auth/me"),
 

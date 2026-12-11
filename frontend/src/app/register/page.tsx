@@ -7,6 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 
 import { useAmbient } from "@/components/providers/ambient-provider";
+import { GoogleAuthSection } from "@/components/auth/google-auth-section";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -82,6 +83,7 @@ export default function RegisterPage() {
               {isSubmitting ? "Creating workspace..." : "Create Account"}
             </Button>
           </form>
+          <GoogleAuthSection returnTo="/register" />
 
           <p className="mt-4 text-center text-xs text-muted-foreground">
             Already registered?{" "}

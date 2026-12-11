@@ -15,6 +15,7 @@ import type {
   Sensor,
   SimulatorStatus,
   SystemHealth,
+  TokenResponse,
   User,
   WeatherInfo,
 } from "@/types/ambient";
@@ -38,6 +39,7 @@ interface AmbientContextValue {
   refreshAll: () => Promise<void>;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, fullName: string, password: string) => Promise<void>;
+  completeTokenLogin: (res: TokenResponse) => Promise<void>;
   logout: () => void;
   clearError: () => void;
 }
@@ -273,23 +275,35 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
     };
   }, [user]);
 
+  const applyAuthSession = useCallback(
+    async (res: TokenResponse) => {
+      setStoredToken(res.access_token);
+      setUser(res.user);
+      await refreshAll();
+      router.replace("/");
+    },
+    [refreshAll, router]
+  );
+
   const login = async (email: string, password: string) => {
     const res = await api.login(email, password);
-    setStoredToken(res.access_token);
-    setUser(res.user);
-    await refreshAll();
-    router.replace("/");
+    await applyAuthSession(res);
   };
 
   const register = async (email: string, fullName: string, password: string) => {
     const res = await api.register(email, fullName, password);
-    setStoredToken(res.access_token);
-    setUser(res.user);
-    await refreshAll();
-    router.replace("/");
+    await applyAuthSession(res);
   };
 
+  const completeTokenLogin = useCallback(
+    async (res: TokenResponse) => {
+      await applyAuthSession(res);
+    },
+    [applyAuthSession]
+  );
+
   const logout = () => {
+    void api.logout().catch(() => {});
     setStoredToken(null);
     bootstrappedRef.current = false;
     setUser(null);
@@ -319,6 +333,7 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
         refreshAll,
         login,
         register,
+        completeTokenLogin,
         logout,
         clearError: () => setError(null),
       }}

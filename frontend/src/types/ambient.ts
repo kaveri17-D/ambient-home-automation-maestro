@@ -13,6 +13,13 @@ export interface TokenResponse {
   user: User;
 }
 
+export interface GoogleAuthStatus {
+  enabled: boolean;
+  client_configured: boolean;
+  redirect_uri: string;
+  scopes: string[];
+}
+
 export interface Room {
   id: number;
   user_id: number;
