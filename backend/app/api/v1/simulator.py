@@ -53,6 +53,19 @@ async def override_sensor(
     return SensorRead.model_validate(sensor)
 
 
+@router.delete("/sensor-override")
+async def clear_sensor_override(
+    sensor_id: int | None = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    if sensor_id is not None:
+        get_owned_sensor(sensor_id, current_user, db)
+    return await iot_simulator.clear_sensor_overrides(
+        user_id=current_user.id, sensor_id=sensor_id
+    )
+
+
 @router.post("/trigger-event")
 async def trigger_simulator_event(
     payload: SimulatorEventTriggerRequest,

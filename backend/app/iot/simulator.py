@@ -114,6 +114,22 @@ class IoTSimulator:
         )
         return sensor
 
+    async def clear_sensor_overrides(
+        self, *, user_id: int, sensor_id: int | None = None
+    ) -> dict[str, Any]:
+        """Clear one or all manual simulator overrides scoped to user_id."""
+        if sensor_id is not None:
+            entry = self._manual_overrides.get(sensor_id)
+            if entry is not None and entry[0] == user_id:
+                self._manual_overrides.pop(sensor_id, None)
+        else:
+            for sid, entry in list(self._manual_overrides.items()):
+                if entry[0] == user_id:
+                    self._manual_overrides.pop(sid, None)
+        status_payload = self.get_status(user_id=user_id)
+        await ws_manager.broadcast("simulator_status", status_payload, user_id=user_id)
+        return status_payload
+
     async def set_device_connectivity(
         self, db: Session, device_id: int, is_online: bool
     ) -> Device | None:

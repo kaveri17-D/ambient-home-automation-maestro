@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useId } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -13,6 +13,9 @@ export function ZivaOrb({
   active?: boolean;
   className?: string;
 }) {
+  const uid = useId().replace(/:/g, "");
+  const coreId = `orbCore-${uid}`;
+  const ribbonId = `ribbonOne-${uid}`;
   const dims =
     size === "sm" ? "h-6 w-6" : size === "md" ? "h-20 w-20" : "h-32 w-32";
 
@@ -35,23 +38,23 @@ export function ZivaOrb({
       >
         <svg viewBox="0 0 120 120" className="h-full w-full animate-orb-spin" aria-hidden="true">
           <defs>
-            <radialGradient id="orbCore" cx="35%" cy="30%" r="70%">
+            <radialGradient id={coreId} cx="35%" cy="30%" r="70%">
               <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.85" />
               <stop offset="45%" stopColor="#4F46E5" stopOpacity="0.65" />
               <stop offset="85%" stopColor="#9333EA" stopOpacity="0.4" />
               <stop offset="100%" stopColor="#050816" stopOpacity="0.95" />
             </radialGradient>
-            <linearGradient id="ribbonOne" x1="0%" y1="0%" x2="100%" y2="100%">
+            <linearGradient id={ribbonId} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#67E8F9" stopOpacity="0.95" />
               <stop offset="50%" stopColor="#818CF8" stopOpacity="0.85" />
               <stop offset="100%" stopColor="#E879F9" stopOpacity="0.9" />
             </linearGradient>
           </defs>
-          <circle cx="60" cy="60" r="58" fill="url(#orbCore)" opacity="0.55" />
+          <circle cx="60" cy="60" r="58" fill={`url(#${coreId})`} opacity="0.55" />
           <path
             d="M 18 68 Q 42 18, 92 42 Q 112 72, 62 102 Q 28 96, 18 68 Z"
             fill="none"
-            stroke="url(#ribbonOne)"
+            stroke={`url(#${ribbonId})`}
             strokeWidth="3.5"
             opacity="0.9"
           />

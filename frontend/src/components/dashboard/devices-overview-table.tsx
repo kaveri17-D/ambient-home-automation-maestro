@@ -71,7 +71,7 @@ export function DevicesOverviewTable({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-3 pb-3">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 pb-3">
         <div className="flex items-center gap-2.5">
           <CardTitle>Devices Overview</CardTitle>
           <span className="text-xs font-medium text-indigo-400">{activeCount} active</span>
@@ -110,7 +110,11 @@ export function DevicesOverviewTable({
       <CardContent>
         {err && <p className="mb-3 text-xs text-rose-400">{err}</p>}
 
-        {viewMode === "grid" ? (
+        {devices.length === 0 ? (
+          <p className="py-4 text-center text-xs text-slate-400">
+            No devices found for this room filter. Add simulated devices on the Devices page.
+          </p>
+        ) : viewMode === "grid" ? (
           <div className="grid gap-3.5 sm:grid-cols-2">
             {devices.map((dev) => (
               <DeviceCard

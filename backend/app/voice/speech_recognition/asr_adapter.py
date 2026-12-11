@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import struct
 import wave
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -78,10 +79,24 @@ class HTTPInferenceASRAdapter(BaseASRAdapter):
                         if frame.audio_format == "ogg"
                         else "audio/wav"
                     )
+                    payload_bytes = frame.raw_bytes
+                    if frame.audio_format == "pcm16":
+                        buf = io.BytesIO()
+                        with wave.open(buf, "wb") as wf:
+                            wf.setnchannels(1)
+                            wf.setsampwidth(2)
+                            wf.setframerate(frame.sample_rate)
+                            pcm = (
+                                struct.pack(f"<{len(frame.pcm16_samples)}h", *frame.pcm16_samples)
+                                if frame.pcm16_samples
+                                else frame.raw_bytes
+                            )
+                            wf.writeframes(pcm)
+                        payload_bytes = buf.getvalue()
                     resp = await client.post(
                         self.endpoint,
                         headers={**headers, "Content-Type": mime},
-                        content=frame.raw_bytes,
+                        content=payload_bytes,
                     )
                 else:
                     files = {

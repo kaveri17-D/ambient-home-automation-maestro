@@ -17,6 +17,7 @@ INSECURE_JWT_PLACEHOLDERS = {
     "change-me",
     "secret",
     "replace-with-secure-random-64-char-hex-secret",
+    "dev-only-ambient-maestro-secret-key-change-in-prod",
 }
 
 

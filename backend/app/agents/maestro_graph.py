@@ -309,14 +309,23 @@ async def run_maestro_command(
         blocked: list[str] = []
 
         for act in state.get("proposed_actions") or []:
+            if not isinstance(act, dict):
+                continue
             did = act.get("device_id")
             if did not in valid_ids:
                 blocked.append(f"Rejected unknown device_id={did}")
                 continue
             dev_info = valid_ids[did]
-            # Safety guard: never allow disabling alarm during critical smoke/gas alert
-            if dev_info["device_type"] == "alarm" and not act.get("is_on", True) and report["overall_status"] == "critical":
-                blocked.append(f"SafetyMonitoringAgent blocked disabling '{dev_info['name']}' during active critical alert.")
+            # Safety guard: never allow disabling alarm during alert or bypassing confirmation on locks/alarms/cameras
+            if dev_info["device_type"] in {"lock", "alarm", "camera"} and not act.get("is_on", True):
+                if dev_info["device_type"] == "alarm" and report["overall_status"] == "critical":
+                    blocked.append(
+                        f"SafetyMonitoringAgent blocked disabling '{dev_info['name']}' during active critical alert."
+                    )
+                else:
+                    blocked.append(
+                        f"SafetyMonitoringAgent requires explicit Ziva chat confirmation before unlocking/disabling '{dev_info['name']}'."
+                    )
                 continue
             safe_actions.append(act)
 
@@ -340,9 +349,11 @@ async def run_maestro_command(
         dev_lookup = {d.id: d for d in devices}
 
         for act in state.get("proposed_actions") or []:
+            if not isinstance(act, dict) or "device_id" not in act:
+                continue
             did = int(act["device_id"])
             dev = dev_lookup.get(did)
-            if dev is None:
+            if dev is None or not dev.is_online:
                 continue
             updated = await control_device(
                 db,

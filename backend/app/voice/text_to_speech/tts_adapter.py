@@ -91,11 +91,19 @@ class EspeakLocalTTSAdapter(BaseTTSAdapter):
                 voice,
                 "-w",
                 str(out_path),
+                "--",
                 text,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            await proc.communicate()
+            try:
+                await asyncio.wait_for(proc.communicate(), timeout=15.0)
+            except TimeoutError:
+                proc.kill()
+                await proc.communicate()
+                return TTSResult(
+                    audio_base64=None, mime_type="audio/wav", provider="none", duration_seconds=0.0
+                )
             if proc.returncode != 0 or not out_path.exists():
                 return TTSResult(
                     audio_base64=None, mime_type="audio/wav", provider="none", duration_seconds=0.0

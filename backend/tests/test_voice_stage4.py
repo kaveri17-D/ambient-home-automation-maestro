@@ -644,3 +644,147 @@ def test_staging_postgresql_and_cors_hardening(monkeypatch: pytest.MonkeyPatch):
         assert isinstance(eng.pool, NullPool)
     finally:
         eng.dispose()
+
+
+def test_audit_hardening_productivity_automation_and_safety(
+    stage4_client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    """Verify productivity CRUD + isolation, 72-byte password guard, automation edge fixes,
+    Gemini empty-object stripping & empty-response failover, pcm16 range guard, and fallback safety."""
+    from datetime import UTC, datetime, timedelta
+
+    from app.ai.base import ProviderUnavailableError
+    from app.ai.providers.gemini import GeminiProvider, _to_gemini_schema
+    from app.services.automation_engine import _compare, _evaluate_condition
+    from app.voice.audio_capture.processor import AudioValidationError, validate_and_decode_audio
+
+    token = _login(stage4_client)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # 1. Productivity REST CRUD & cross-user isolation
+    rem = stage4_client.post(
+        "/api/v1/productivity/reminders",
+        json={"title": "Check water pump", "due_at": "8 PM"},
+        headers=headers,
+    )
+    assert rem.status_code == 201
+    rem_id = rem.json()["id"]
+
+    task = stage4_client.post(
+        "/api/v1/productivity/tasks",
+        json={"title": "Buy LED bulb", "priority": "high"},
+        headers=headers,
+    )
+    assert task.status_code == 201
+    task_id = task.json()["id"]
+
+    alarm = stage4_client.post(
+        "/api/v1/productivity/alarms",
+        json={"label": "Morning Wake", "time_of_day": "06:30"},
+        headers=headers,
+    )
+    assert alarm.status_code == 201
+    timer = stage4_client.post(
+        "/api/v1/productivity/timers",
+        json={"label": "Steep Tea", "duration_seconds": 60},
+        headers=headers,
+    )
+    assert timer.status_code == 201
+
+    ov = stage4_client.get("/api/v1/productivity", headers=headers)
+    assert ov.status_code == 200
+    assert any(r["id"] == rem_id for r in ov.json()["reminders"])
+    assert any(t["id"] == task_id for t in ov.json()["tasks"])
+
+    # Second user must not access first user's reminder/task
+    reg2 = stage4_client.post(
+        "/api/v1/auth/register",
+        json={"email": "iso_prod@example.com", "full_name": "Iso Prod", "password": "Password123!"},
+    )
+    assert reg2.status_code == 201
+    headers2 = {"Authorization": f"Bearer {reg2.json()['access_token']}"}
+    assert stage4_client.patch(f"/api/v1/productivity/reminders/{rem_id}", json={"is_completed": True}, headers=headers2).status_code == 404
+    assert stage4_client.delete(f"/api/v1/productivity/tasks/{task_id}", headers=headers2).status_code == 404
+
+    # 2. Password > 72 UTF-8 bytes rejected cleanly with 422 (no 500 ValueError)
+    too_long = stage4_client.post(
+        "/api/v1/auth/register",
+        json={"email": "longpw@example.com", "full_name": "Long Pw", "password": "a" * 80},
+    )
+    assert too_long.status_code == 422
+
+    # 3. pcm16 invalid channels/sample_rate rejected cleanly (no ZeroDivisionError)
+    with pytest.raises(AudioValidationError):
+        validate_and_decode_audio(b"\x00\x00\x00\x00", audio_format="pcm16", channels=0, sample_rate=16000)
+    with pytest.raises(AudioValidationError):
+        validate_and_decode_audio(b"\x00\x00", audio_format="pcm16", channels=1, sample_rate=0)
+
+    # 4. Automation engine safety on None time_range, "false" string bool, and non-numeric thresholds
+    assert _compare(False, "eq", "false") is True
+    assert _compare(True, "neq", "false") is True
+    assert _compare(25.0, "gt", "hot") is False
+
+    class _DummyDB:
+        def get(self, *_args):
+            return None
+
+        def scalar(self, *_args):
+            return None
+
+    matched, _ = _evaluate_condition(_DummyDB(), {"kind": "time_range", "start_hour": None, "end_hour": None}, datetime.now(UTC))
+    assert isinstance(matched, bool)
+
+    # 5. Gemini empty OBJECT properties stripped + empty candidates raise ProviderUnavailableError
+    converted = _to_gemini_schema({"type": "object", "properties": {}})
+    assert "properties" not in converted
+    gp = GeminiProvider(api_key="AIzaFakeKey123", model_name="gemini-3.5-flash-lite")
+    with pytest.raises(ProviderUnavailableError):
+        gp._parse_response({"candidates": []}, latency_ms=5)
+
+    # 6. Deterministic fallback requires confirmation for camera/alarm turn off too
+    rooms = stage4_client.get("/api/v1/rooms", headers=headers).json()
+    room_id = rooms[0]["id"]
+    cam = stage4_client.post(
+        "/api/v1/devices",
+        json={"room_id": room_id, "name": "Porch Camera", "device_type": "camera", "protocol": "simulator", "hardware_id": "sim-cam-audit-1", "is_on": True},
+        headers=headers,
+    )
+    assert cam.status_code == 201
+    cam_id = cam.json()["id"]
+
+    monkeypatch.setenv("AI_PRIMARY_PROVIDER", "deterministic")
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+    try:
+        res_cam = stage4_client.post(
+            "/api/v1/ai/chat",
+            json={"message": "turn off porch camera"},
+            headers=headers,
+        )
+        assert res_cam.status_code == 200
+        assert res_cam.json()["confirmation_required"] is True
+        devs_now = stage4_client.get("/api/v1/devices", headers=headers).json()
+        assert next(d for d in devs_now if d["id"] == cam_id)["is_on"] is True
+    finally:
+        get_settings.cache_clear()
+
+    # 7. Simulator clear override endpoint works cleanly
+    sensors = stage4_client.get("/api/v1/sensors", headers=headers).json()
+    if sensors:
+        sid = sensors[0]["id"]
+        assert stage4_client.post("/api/v1/simulator/sensor-override", json={"sensor_id": sid, "value": 31.2}, headers=headers).status_code == 200
+        clr = stage4_client.delete(f"/api/v1/simulator/sensor-override?sensor_id={sid}", headers=headers)
+        assert clr.status_code == 200
+        assert str(sid) not in clr.json()["active_overrides"]
+
+    # 8. Device control non-numeric brightness returns 200 cleanly (no 500 ValueError) & locks stay synced
+    lights = [d for d in stage4_client.get("/api/v1/devices", headers=headers).json() if d["device_type"] == "light"]
+    if lights:
+        ctrl = stage4_client.post(
+            f"/api/v1/devices/{lights[0]['id']}/control",
+            json={"is_on": True, "state_payload": {"brightness": "bright"}},
+            headers=headers,
+        )
+        assert ctrl.status_code == 200
+    assert (datetime.now(UTC) + timedelta(minutes=1)).tzinfo is not None

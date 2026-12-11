@@ -67,7 +67,7 @@ function speakWithBrowserTts(text: string, language: string): void {
 }
 
 export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () => void }) {
-  const { user } = useAmbient();
+  const { user, devices } = useAmbient();
   const [prefs, setPrefs] = useState<VoicePreference | null>(null);
   const [languages, setLanguages] = useState<VoiceLanguageEntry[]>([]);
   const [providerStatus, setProviderStatus] = useState<AIProviderStatusReport | null>(null);
@@ -84,10 +84,12 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
   const recording = capturePhase === "speech_api" || capturePhase === "media_recorder";
 
   const wsRef = useRef<WebSocket | null>(null);
+  const sendingViaWsRef = useRef<boolean>(false);
   const captureRef = useRef<VoiceCaptureHandle | null>(null);
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const onActionRef = useRef(onActionExecuted);
   onActionRef.current = onActionExecuted;
+  const storageKey = user ? `ziva_session_${user.id}` : null;
 
   const stopAllPlayback = () => {
     try {
@@ -106,6 +108,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
   };
 
   useEffect(() => {
+    if (!user) return;
     Promise.all([
       api.getVoicePreferences(),
       api.getVoiceLanguages(),
@@ -117,9 +120,59 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
         if (pStatus) setProviderStatus(pStatus);
       })
       .catch(() => {});
-  }, []);
+
+    if (storageKey && typeof window !== "undefined") {
+      const savedSid = window.sessionStorage.getItem(storageKey);
+      if (savedSid) {
+        setSessionUuid(savedSid);
+        api
+          .getVoiceSessionTurns(savedSid, 30)
+          .then((hist) => {
+            if (!Array.isArray(hist) || hist.length === 0) return;
+            setTurns(
+              hist.map((t, idx) => ({
+                session_uuid: savedSid,
+                turn_id: t.id || idx + 1,
+                user_utterance: t.user_utterance,
+                normalized_utterance: t.normalized_utterance,
+                detected_language: t.detected_language,
+                response_language: t.response_language,
+                code_switched: t.code_switched,
+                wake_word_detected: t.wake_word_detected,
+                intent: t.intent,
+                resolved_context: t.resolved_context || {},
+                actions_executed: t.actions_executed || [],
+                assistant_reply: t.assistant_reply,
+                llm_provider: String(t.resolved_context?.provider_used || "history"),
+                used_remote_llm: Boolean(t.resolved_context?.used_remote_llm),
+                tts_provider: t.tts_provider,
+                tts_audio_base64: null,
+                tts_mime_type: null,
+                audio_retained: false,
+                latency_ms: t.latency_ms,
+                created_at: t.created_at,
+              }))
+            );
+          })
+          .catch(() => {
+            window.sessionStorage.removeItem(storageKey);
+            setSessionUuid(null);
+          });
+      }
+    }
+  }, [user, storageKey]);
 
   useEffect(() => {
+    if (!storageKey || typeof window === "undefined") return;
+    if (sessionUuid) {
+      window.sessionStorage.setItem(storageKey, sessionUuid);
+    } else {
+      window.sessionStorage.removeItem(storageKey);
+    }
+  }, [sessionUuid, storageKey]);
+
+  useEffect(() => {
+    if (!user) return;
     const token = getStoredToken();
     if (!token) return;
 
@@ -127,17 +180,25 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
     function connect() {
-      if (cancelled) return;
+      if (cancelled || !getStoredToken()) return;
       const ws = new WebSocket(getVoiceWsUrl(), ["ziva.bearer", token ?? ""]);
       wsRef.current = ws;
 
       ws.onopen = () => {
         if (!cancelled) setWsOpen(true);
       };
-      ws.onclose = () => {
+      ws.onclose = (ev) => {
         if (!cancelled) {
           setWsOpen(false);
-          reconnectTimer = setTimeout(connect, 3000);
+          if (sendingViaWsRef.current) {
+            sendingViaWsRef.current = false;
+            setSending(false);
+            setPendingQueryText(null);
+            setErr("Voice WebSocket disconnected mid-turn. Click Retry to resend over HTTP.");
+          }
+          if (ev.code !== 1008 && getStoredToken()) {
+            reconnectTimer = setTimeout(connect, 3000);
+          }
         }
       };
       ws.onerror = () => {
@@ -154,6 +215,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
               );
             }
           } else if (msg.type === "voice_reply") {
+            sendingViaWsRef.current = false;
             const reply = msg.data as VoiceChatResult;
             setSessionUuid(reply.session_uuid);
             setTurns((prev) => [...prev, reply]);
@@ -166,9 +228,15 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
               onActionRef.current?.();
             }
             if (reply.tts_audio_base64) {
-              playTtsRef.current(reply.tts_audio_base64, reply.tts_mime_type || "audio/wav");
+              playTtsRef.current(
+                reply.tts_audio_base64,
+                reply.tts_mime_type || "audio/wav",
+                reply.assistant_reply,
+                reply.response_language || reply.detected_language
+              );
             }
           } else if (msg.type === "voice_error") {
+            sendingViaWsRef.current = false;
             setErr(String((msg.data as { detail?: string })?.detail || "Voice error"));
             setPendingQueryText(null);
             setSending(false);
@@ -182,20 +250,26 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
     connect();
     return () => {
       cancelled = true;
+      sendingViaWsRef.current = false;
       if (reconnectTimer) clearTimeout(reconnectTimer);
       captureRef.current?.stop();
       wsRef.current?.close();
     };
-  }, []);
+  }, [user]);
 
-  const playTtsAudio = (b64: string, mime = "audio/wav") => {
+  const playTtsAudio = (b64: string, mime = "audio/wav", fallbackText = "", fallbackLang = "en-IN") => {
     try {
       stopAllPlayback();
       const audio = new Audio(`data:${mime};base64,${b64}`);
       activeAudioRef.current = audio;
-      void audio.play();
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => {
+          if (fallbackText) speakWithBrowserTts(fallbackText, fallbackLang);
+        });
+      }
     } catch {
-      // ignore playback restrictions in headless/muted environments
+      if (fallbackText) speakWithBrowserTts(fallbackText, fallbackLang);
     }
   };
   const playTtsRef = useRef(playTtsAudio);
@@ -203,7 +277,12 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
 
   const handlePlayReply = (turn: VoiceChatResult) => {
     if (turn.tts_audio_base64) {
-      playTtsAudio(turn.tts_audio_base64, turn.tts_mime_type || "audio/wav");
+      playTtsAudio(
+        turn.tts_audio_base64,
+        turn.tts_mime_type || "audio/wav",
+        turn.assistant_reply,
+        turn.response_language || turn.detected_language
+      );
       return;
     }
     speakWithBrowserTts(turn.assistant_reply, turn.response_language || turn.detected_language);
@@ -231,6 +310,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
     setSampleInput("");
 
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      sendingViaWsRef.current = true;
       wsRef.current.send(
         JSON.stringify({
           type: "chat_utterance",
@@ -242,6 +322,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
       );
       return;
     }
+    sendingViaWsRef.current = false;
 
     try {
       const res = await api.aiChat({
@@ -317,18 +398,23 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
   };
 
   const handleNewSession = () => {
-    const freshUuid =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID()
-        : `ziva-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    captureRef.current?.stop();
+    stopAllPlayback();
+    sendingViaWsRef.current = false;
+    setSending(false);
+    setPendingQueryText(null);
+    setLastFailedUtterance(null);
     setTurns([]);
     setErr(null);
-    setSessionUuid(freshUuid);
+    setSessionUuid(null);
+    if (storageKey && typeof window !== "undefined") {
+      window.sessionStorage.removeItem(storageKey);
+    }
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       wsRef.current.send(
         JSON.stringify({
           type: "reset_session",
-          session_uuid: freshUuid,
+          session_uuid: sessionUuid,
         })
       );
     }
@@ -369,9 +455,9 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
               </Badge>
             </>
           )}
-          <Badge variant="default" className="gap-1">
+          <Badge variant={prefs?.store_audio_samples ? "warning" : "default"} className="gap-1">
             <Shield className="h-3 w-3" />
-            Zero Audio Stored
+            {prefs?.store_audio_samples ? "Audio Consent Active" : "Zero Audio Stored"}
           </Badge>
           {turns.length > 0 && (
             <Button
@@ -407,6 +493,11 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
         <div className="mx-auto mt-5 flex max-w-2xl flex-wrap items-center justify-center gap-2.5">
           <select
             aria-label="Preferred Language"
+            title={
+              languages.length > 0
+                ? `Supported: ${languages.map((l) => l.name).join(", ")}`
+                : "Preferred Response Language"
+            }
             value={prefs.preferred_language}
             onChange={(e) => void updatePref({ preferred_language: e.target.value })}
             className="h-8 rounded-full border border-white/15 bg-black/35 px-3 text-xs text-slate-200 backdrop-blur-md"
@@ -437,10 +528,10 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
 
       {/* Active Conversation Turns */}
       {(turns.length > 0 || (sending && pendingQueryText)) && (
-        <div className="mx-auto mt-6 max-h-96 max-w-3xl space-y-3 overflow-y-auto pr-1 text-xs">
-          {turns.map((turn) => (
+        <div className="mx-auto mt-6 max-h-[460px] max-w-3xl space-y-3 overflow-y-auto pr-1 text-xs xl:max-h-[540px]">
+          {turns.map((turn, idx) => (
             <div
-              key={turn.turn_id}
+              key={`${turn.session_uuid}-${turn.turn_id}-${idx}`}
               className="space-y-2.5 rounded-2xl border border-indigo-200/15 bg-[#0A0E1E]/80 p-4 backdrop-blur-xl"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -506,7 +597,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
                       : "Clarification requested — specify target room or device"}
                   </span>
                   {Boolean(turn.confirmation_required || turn.resolved_context?.requires_confirmation) &&
-                    turns[turns.length - 1]?.turn_id === turn.turn_id && (
+                    idx === turns.length - 1 && (
                       <div className="flex items-center gap-1.5">
                         <Button
                           size="sm"
@@ -524,6 +615,27 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
                         >
                           Cancel
                         </Button>
+                      </div>
+                    )}
+                  {Boolean(turn.clarification_required || turn.resolved_context?.needs_clarification) &&
+                    idx === turns.length - 1 &&
+                    Array.isArray(turn.resolved_context?.candidate_ids) && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(turn.resolved_context.candidate_ids as number[]).map((cid) => {
+                          const dev = devices.find((d) => d.id === Number(cid));
+                          const label = dev ? dev.name : `Device #${cid}`;
+                          return (
+                            <Button
+                              key={cid}
+                              size="sm"
+                              variant="outline"
+                              disabled={sending}
+                              onClick={() => void sendUtterance(label)}
+                            >
+                              {label}
+                            </Button>
+                          );
+                        })}
                       </div>
                     )}
                 </div>
@@ -607,6 +719,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
         className="mx-auto mt-6 max-w-3xl rounded-2xl border border-indigo-300/20 bg-gradient-to-b from-blue-950/35 to-[#090D1C]/85 p-3.5 shadow-xl shadow-black/50 backdrop-blur-xl"
       >
         <input
+          aria-label="Message Ziva AI"
           value={sampleInput}
           onChange={(e) => setSampleInput(e.target.value)}
           placeholder={
@@ -622,7 +735,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
           className="w-full bg-transparent px-2 py-1.5 text-sm text-white placeholder:text-slate-400 focus:outline-none disabled:opacity-50"
         />
 
-        <div className="mt-3 flex items-center justify-between gap-3">
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-[11px] text-slate-400">
             <Languages className="h-3.5 w-3.5 text-sky-400" />
             <span>

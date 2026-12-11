@@ -68,6 +68,25 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
   const [weather, setWeather] = useState<WeatherInfo | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const bootstrappedRef = useRef<boolean>(false);
+
+  const handleUnauthorized = useCallback(() => {
+    setStoredToken(null);
+    bootstrappedRef.current = false;
+    setUser(null);
+    setWsConnected(false);
+    wsRef.current?.close();
+    if (!PUBLIC_ROUTES.has(pathname)) {
+      router.replace("/login");
+    }
+  }, [pathname, router]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onUnauth = () => handleUnauthorized();
+    window.addEventListener("ambient:unauthorized", onUnauth);
+    return () => window.removeEventListener("ambient:unauthorized", onUnauth);
+  }, [handleUnauthorized]);
 
   const refreshAll = useCallback(async () => {
     if (!getStoredToken()) return;
@@ -119,9 +138,18 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
     async function bootstrap() {
       const token = getStoredToken();
       if (!token) {
+        bootstrappedRef.current = false;
+        setUser(null);
         setAuthLoading(false);
         if (!PUBLIC_ROUTES.has(pathname)) {
           router.replace("/login");
+        }
+        return;
+      }
+      if (bootstrappedRef.current && user) {
+        setAuthLoading(false);
+        if (PUBLIC_ROUTES.has(pathname)) {
+          router.replace("/");
         }
         return;
       }
@@ -129,12 +157,14 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
         const me = await api.me();
         if (!active) return;
         setUser(me);
+        bootstrappedRef.current = true;
         await refreshAll();
         if (PUBLIC_ROUTES.has(pathname)) {
           router.replace("/");
         }
       } catch {
         setStoredToken(null);
+        bootstrappedRef.current = false;
         setUser(null);
         if (!PUBLIC_ROUTES.has(pathname)) {
           router.replace("/login");
@@ -147,7 +177,7 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [pathname, refreshAll, router]);
+  }, [pathname, refreshAll, router, user]);
 
   // Live WebSocket subscription when authenticated
   useEffect(() => {
@@ -197,6 +227,9 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
                 prev.map((r) => (r.id === rid ? { ...r, is_occupied: val >= 0.5 } : r))
               );
             }
+            if (d.sensor_type === "smoke" || d.sensor_type === "gas") {
+              api.getSafetyInsights().then(setSafety).catch(() => {});
+            }
           } else if (envelope.type === "device_state") {
             const d = envelope.data;
             const did = Number(d.id);
@@ -213,6 +246,8 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
                   : dev
               )
             );
+            api.getEnergyInsights().then(setEnergy).catch(() => {});
+            api.getSafetyInsights().then(setSafety).catch(() => {});
           } else if (envelope.type === "simulator_status") {
             setSimulatorStatus(envelope.data as unknown as SimulatorStatus);
           } else if (envelope.type === "notification") {
@@ -221,6 +256,8 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
           } else if (envelope.type === "automation_executed") {
             api.listExecutions().then(setExecutions).catch(() => {});
             api.listRules().then(setRules).catch(() => {});
+            api.getEnergyInsights().then(setEnergy).catch(() => {});
+            api.getSafetyInsights().then(setSafety).catch(() => {});
           }
         } catch {
           // ignore malformed frames
@@ -254,7 +291,9 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     setStoredToken(null);
+    bootstrappedRef.current = false;
     setUser(null);
+    setWsConnected(false);
     wsRef.current?.close();
     router.replace("/login");
   };

@@ -287,12 +287,26 @@ async def _handle_pending_confirmation(
                 }
             )
         names = ", ".join(f"{a['device_name']} -> {'ON' if a['is_on'] else 'OFF'}" for a in executed)
+        if not executed:
+            reply = (
+                "कोई भी लक्षित डिवाइस ऑनलाइन नहीं मिला, इसलिए कार्रवाई नहीं की गई।"
+                if response_language in {"hi-IN", "hi-en"}
+                else "लक्ष्य उपकरण ऑफलाइन असल्यामुळे कृती पूर्ण झाली नाही."
+                if response_language in {"mr-IN", "mr-en"}
+                else "Confirmed, but target device is offline or unavailable, so no action was executed."
+            )
+            return {
+                "intent": "device_offline",
+                "actions_executed": [],
+                "reply_text": reply,
+                "clear_pending_confirmation": True,
+            }
         reply = (
-            f"ठीक है, {names or 'अनुरोध'} पूरा कर दिया है।"
+            f"ठीक है, {names} पूरा कर दिया है।"
             if response_language in {"hi-IN", "hi-en"}
-            else f"हो, {names or 'विनंती'} पूर्ण केली आहे."
+            else f"हो, {names} पूर्ण केली आहे."
             if response_language in {"mr-IN", "mr-en"}
-            else f"Confirmed and executed: {names or 'requested action'}."
+            else f"Confirmed and executed: {names}."
         )
         return {
             "intent": "batch_control_confirmed",
@@ -431,7 +445,9 @@ class ConversationEngine:
         context_state = dict(memory_bundle["context_state"])
         resolved_context = dict(memory_bundle["resolved_context"])
         lower = normalized_utterance.lower()
-        tokens = set(re.findall(r"[\w\u0900-\u097F]+", lower))
+        tokens = set(re.findall(r"[\w\u0900-\u097F]+", lower)) | set(
+            re.findall(r"[\w\u0900-\u097F]+", raw_utterance.lower())
+        )
 
         all_tool_calls: list[dict[str, Any]] = []
         all_tool_results: list[dict[str, Any]] = []

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 # ------------------------------------------------------------------------------
 # Auth & User Schemas
@@ -15,12 +15,19 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 class UserRegister(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=2, max_length=120)
-    password: str = Field(min_length=6, max_length=128)
+    password: str = Field(min_length=6, max_length=72)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_bytes(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("Password must not exceed 72 UTF-8 bytes.")
+        return value
 
 
 class UserLogin(BaseModel):
     email: EmailStr
-    password: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=72)
 
 
 class UserRead(BaseModel):
@@ -244,8 +251,8 @@ class AutomationRuleUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=500)
     is_enabled: bool | None = None
     trigger_type: Literal["sensor", "time", "occupancy", "device_state", "safety"] | None = None
-    conditions: list[AutomationCondition] | None = None
-    actions: list[AutomationAction] | None = None
+    conditions: list[AutomationCondition] | None = Field(default=None, min_length=1)
+    actions: list[AutomationAction] | None = Field(default=None, min_length=1)
     cooldown_seconds: int | None = Field(default=None, ge=0, le=86400)
     priority: int | None = Field(default=None, ge=1, le=10)
     respect_manual_override: bool | None = None

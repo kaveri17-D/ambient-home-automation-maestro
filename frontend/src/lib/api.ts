@@ -112,6 +112,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
     if (res.status === 401 && typeof window !== "undefined") {
       setStoredToken(null);
+      if (!path.startsWith("/api/v1/auth/login") && !path.startsWith("/api/v1/auth/register")) {
+        window.dispatchEvent(new CustomEvent("ambient:unauthorized"));
+      }
     }
     throw new ApiError(detail, res.status);
   }
@@ -190,6 +193,14 @@ export const api = {
     request<DeviceEvent[]>(`/api/v1/devices/${id}/events`),
   deleteDevice: (id: number) =>
     request<void>(`/api/v1/devices/${id}`, { method: "DELETE" }),
+  updateDevice: (
+    id: number,
+    payload: { name?: string; room_id?: number; mqtt_topic?: string | null; is_online?: boolean }
+  ) =>
+    request<Device>(`/api/v1/devices/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
 
   // Sensors
   listSensors: (roomId?: number) =>
@@ -206,6 +217,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  deleteSensor: (id: number) =>
+    request<void>(`/api/v1/sensors/${id}`, { method: "DELETE" }),
   postSensorReading: (id: number, value: number) =>
     request<SensorReading>(`/api/v1/sensors/${id}/readings`, {
       method: "POST",
@@ -219,6 +232,11 @@ export const api = {
   createRule: (payload: Record<string, unknown>) =>
     request<AutomationRule>("/api/v1/automations", {
       method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateRule: (id: number, payload: Record<string, unknown>) =>
+    request<AutomationRule>(`/api/v1/automations/${id}`, {
+      method: "PATCH",
       body: JSON.stringify(payload),
     }),
   toggleRule: (id: number) =>
@@ -280,6 +298,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ sensor_id, value }),
     }),
+  clearSimulatorSensorOverride: (sensor_id?: number) =>
+    request<SimulatorStatus>(
+      sensor_id !== undefined
+        ? `/api/v1/simulator/sensor-override?sensor_id=${sensor_id}`
+        : "/api/v1/simulator/sensor-override",
+      { method: "DELETE" }
+    ),
   triggerSimulatorEvent: (room_id: number, event_kind: string) =>
     request<Record<string, unknown>>("/api/v1/simulator/trigger-event", {
       method: "POST",
@@ -324,4 +349,60 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  getVoiceSessionTurns: (session_uuid: string, limit = 30) =>
+    request<import("@/types/ambient").VoiceTurnRecord[]>(
+      `/api/v1/voice/sessions/${encodeURIComponent(session_uuid)}/turns?limit=${limit}`
+    ),
+
+  // Productivity
+  getProductivity: () =>
+    request<import("@/types/ambient").ProductivityOverview>("/api/v1/productivity"),
+  createReminder: (payload: { title: string; due_at?: string | null; notes?: string }) =>
+    request<import("@/types/ambient").ZivaReminder>("/api/v1/productivity/reminders", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateReminder: (id: number, payload: { title?: string; is_completed?: boolean }) =>
+    request<import("@/types/ambient").ZivaReminder>(`/api/v1/productivity/reminders/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteReminder: (id: number) =>
+    request<void>(`/api/v1/productivity/reminders/${id}`, { method: "DELETE" }),
+  createAlarm: (payload: { label: string; time_of_day: string; days_of_week?: string[] }) =>
+    request<import("@/types/ambient").ZivaAlarm>("/api/v1/productivity/alarms", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateAlarm: (id: number, payload: { is_enabled?: boolean; label?: string; time_of_day?: string }) =>
+    request<import("@/types/ambient").ZivaAlarm>(`/api/v1/productivity/alarms/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteAlarm: (id: number) =>
+    request<void>(`/api/v1/productivity/alarms/${id}`, { method: "DELETE" }),
+  createTimer: (payload: { label: string; duration_seconds: number }) =>
+    request<import("@/types/ambient").ZivaTimer>("/api/v1/productivity/timers", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateTimer: (id: number, payload: { status: "running" | "paused" | "cancelled" | "completed" }) =>
+    request<import("@/types/ambient").ZivaTimer>(`/api/v1/productivity/timers/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteTimer: (id: number) =>
+    request<void>(`/api/v1/productivity/timers/${id}`, { method: "DELETE" }),
+  createTask: (payload: { title: string; priority?: "low" | "medium" | "high"; due_date?: string | null }) =>
+    request<import("@/types/ambient").ZivaTask>("/api/v1/productivity/tasks", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateTask: (id: number, payload: { title?: string; priority?: "low" | "medium" | "high"; is_completed?: boolean }) =>
+    request<import("@/types/ambient").ZivaTask>(`/api/v1/productivity/tasks/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteTask: (id: number) =>
+    request<void>(`/api/v1/productivity/tasks/${id}`, { method: "DELETE" }),
 };

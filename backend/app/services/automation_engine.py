@@ -17,14 +17,30 @@ from app.services.notification_service import create_notification
 logger = logging.getLogger("ambient.automation")
 
 
+def _parse_bool_threshold(threshold: Any) -> bool:
+    if isinstance(threshold, bool):
+        return threshold
+    if isinstance(threshold, (int, float)):
+        return bool(threshold)
+    text = str(threshold).strip().lower()
+    return text not in {"false", "0", "no", "off", "", "none"}
+
+
 def _compare(actual: float | bool, operator: str, threshold: Any) -> bool:
     if isinstance(actual, bool) or isinstance(threshold, bool):
         a_bool = bool(actual)
-        t_bool = bool(threshold)
-        return a_bool == t_bool if operator == "eq" else a_bool != t_bool
+        t_bool = _parse_bool_threshold(threshold)
+        if operator == "eq":
+            return a_bool == t_bool
+        if operator == "neq":
+            return a_bool != t_bool
+        return False
 
-    a_num = float(actual)
-    t_num = float(threshold)
+    try:
+        a_num = float(actual)
+        t_num = float(threshold)
+    except (TypeError, ValueError):
+        return False
     ops = {
         "gt": a_num > t_num,
         "gte": a_num >= t_num,
@@ -42,8 +58,13 @@ def _evaluate_condition(db: Session, cond: dict[str, Any], now: datetime) -> tup
     threshold = cond.get("threshold")
 
     if kind == "time_range":
-        start_h = int(cond.get("start_hour", 0))
-        end_h = int(cond.get("end_hour", 23))
+        raw_start = cond.get("start_hour")
+        raw_end = cond.get("end_hour")
+        try:
+            start_h = int(0 if raw_start is None else raw_start)
+            end_h = int(23 if raw_end is None else raw_end)
+        except (TypeError, ValueError):
+            return False, {"kind": "time_range", "error": "invalid_hours"}
         hour = now.astimezone().hour
         if start_h <= end_h:
             matched = start_h <= hour <= end_h
@@ -56,7 +77,7 @@ def _evaluate_condition(db: Session, cond: dict[str, Any], now: datetime) -> tup
         room = db.get(Room, room_id) if room_id else None
         if room is None:
             return False, {"kind": "room_occupancy", "error": "room_not_found"}
-        matched = _compare(room.is_occupied, operator, bool(threshold))
+        matched = _compare(room.is_occupied, operator, _parse_bool_threshold(threshold))
         return matched, {"kind": "room_occupancy", "room_id": room.id, "is_occupied": room.is_occupied}
 
     if kind == "device_state":
@@ -64,7 +85,7 @@ def _evaluate_condition(db: Session, cond: dict[str, Any], now: datetime) -> tup
         device = db.get(Device, device_id) if device_id else None
         if device is None:
             return False, {"kind": "device_state", "error": "device_not_found"}
-        matched = _compare(device.is_on, operator, bool(threshold))
+        matched = _compare(device.is_on, operator, _parse_bool_threshold(threshold))
         return matched, {"kind": "device_state", "device_id": device.id, "is_on": device.is_on}
 
     # Default: sensor condition (by explicit sensor_id or room_id + sensor_type)
@@ -123,6 +144,12 @@ async def _execute_rule_actions(
             if device is None:
                 continue
 
+            if not device.is_online:
+                actions_taken.append(
+                    {"device_id": device_id, "skipped": True, "reason": "device_offline"}
+                )
+                continue
+
             if claimed_devices is not None and device_id in claimed_devices:
                 status = "conflict_resolved"
                 actions_taken.append(
@@ -130,10 +157,13 @@ async def _execute_rule_actions(
                 )
                 continue
 
+            override_until = device.manual_override_until
+            if override_until is not None and override_until.tzinfo is None:
+                override_until = override_until.replace(tzinfo=UTC)
             if (
                 rule.respect_manual_override
-                and device.manual_override_until is not None
-                and device.manual_override_until > now
+                and override_until is not None
+                and override_until > now
             ):
                 status = "skipped_override"
                 actions_taken.append(

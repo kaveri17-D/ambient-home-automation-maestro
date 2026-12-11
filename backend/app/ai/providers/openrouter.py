@@ -209,6 +209,13 @@ class OpenRouterProvider(BaseAIProvider):
         completion_tokens = int(usage.get("completion_tokens") or 0)
         total_tokens = int(usage.get("total_tokens") or (prompt_tokens + completion_tokens))
 
+        if not reply_text and not tool_calls:
+            raise ProviderUnavailableError(
+                "OpenRouter returned an empty response with no tool calls.",
+                provider="openrouter",
+                retryable=True,
+            )
+
         return LLMProviderResult(
             reply_text=reply_text,
             tool_calls=tool_calls,

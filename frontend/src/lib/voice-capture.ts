@@ -135,6 +135,7 @@ export function startDualEngineVoiceCapture(options: DualVoiceCaptureOptions): V
           audio_format: picked.format,
           language_hint: options.languageHint || "auto",
         });
+        if (cancelled) return;
 
         const transcript = (res.raw_transcript || "").trim();
         options.onPhaseChange("idle");
@@ -167,6 +168,7 @@ export function startDualEngineVoiceCapture(options: DualVoiceCaptureOptions): V
           `Server transcription returned empty (${res.asr_status}) — type your command below.`
         );
       } catch (err) {
+        if (cancelled) return;
         options.onPhaseChange("idle");
         options.onError(
           err instanceof Error

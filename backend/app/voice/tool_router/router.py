@@ -476,15 +476,27 @@ async def route_smart_home_tools(
             d for d in devices if d.is_online and (matched_room is None or d.room_id == matched_room.id)
         ]
         actions = [
-            {"device_id": d.id, "is_on": target_on, "state_payload": {}} for d in all_targets
+            {
+                "device_id": d.id,
+                "is_on": target_on,
+                "state_payload": (
+                    {"locked": bool(target_on)}
+                    if d.device_type == "lock"
+                    else ({"armed": bool(target_on)} if d.device_type in {"alarm", "camera"} else {})
+                ),
+            }
+            for d in all_targets
         ]
-        if actions and matched_room is None:
+        has_sensitive_disable = target_on is False and any(
+            d.device_type in {"lock", "alarm", "camera"} for d in all_targets
+        )
+        if actions and (matched_room is None or has_sensitive_disable):
             reply = _localized_msg(
                 response_language,
-                en=f"This will affect all {len(actions)} online devices across your home (including locks/plugs). Reply 'yes' to confirm.",
-                hi=f"इससे घर के सभी {len(actions)} ऑनलाइन डिवाइस प्रभावित होंगे। पुष्टि करने के लिए 'हाँ' कहें।",
-                mr=f"यामुळे घरातील सर्व {len(actions)} उपकरणांवर परिणाम होईल. खात्री करण्यासाठी 'हो' म्हणा.",
-                hien=f"Isse ghar ke sabhi {len(actions)} devices affect honge. Confirm karne ke liye 'yes' bolein.",
+                en=f"This will affect {len(actions)} online devices (including sensitive security devices). Reply 'yes' to confirm.",
+                hi=f"इससे {len(actions)} ऑनलाइन डिवाइस (सुरक्षा उपकरण सहित) प्रभावित होंगे। पुष्टि करने के लिए 'हाँ' कहें।",
+                mr=f"यामुळे {len(actions)} उपकरणांवर (सुरक्षा उपकरणासह) परिणाम होईल. खात्री करण्यासाठी 'हो' म्हणा.",
+                hien=f"Isse {len(actions)} devices affect honge (security devices sahit). Confirm karne ke liye 'yes' bolein.",
             )
             return ToolRouteOutcome(
                 handled=True,
@@ -512,9 +524,37 @@ async def route_smart_home_tools(
         if batch_devs:
             next_on = True if target_on is None else target_on
             actions = [
-                {"device_id": d.id, "is_on": next_on, "state_payload": dict(state_payload)}
+                {
+                    "device_id": d.id,
+                    "is_on": next_on,
+                    "state_payload": (
+                        {**dict(state_payload), "locked": bool(next_on)}
+                        if d.device_type == "lock"
+                        else (
+                            {**dict(state_payload), "armed": bool(next_on)}
+                            if d.device_type in {"alarm", "camera"}
+                            else dict(state_payload)
+                        )
+                    ),
+                }
                 for d in batch_devs
             ]
+            if next_on is False and any(
+                d.device_type in {"lock", "alarm", "camera"} for d in batch_devs
+            ):
+                reply = _localized_msg(
+                    response_language,
+                    en=f"Disabling/unlocking {len(batch_devs)} security device(s) is a sensitive action. Reply 'yes' to confirm.",
+                    hi=f"{len(batch_devs)} सुरक्षा डिवाइस बंद/अनलॉक करना संवेदनशील कार्रवाई है। पुष्टि करने के लिए 'हाँ' कहें।",
+                    mr=f"{len(batch_devs)} सुरक्षा उपकरणे बंद/अनलॉक करणे संवेदनशील कृती आहे. खात्री करण्यासाठी 'हो' म्हणा.",
+                )
+                return ToolRouteOutcome(
+                    handled=True,
+                    intent="confirmation_required",
+                    reply_override=reply,
+                    resolved_context={**resolved_context, "requires_confirmation": True},
+                    pending_confirmation={"actions": actions},
+                )
             return ToolRouteOutcome(
                 handled=True,
                 intent="batch_control",
@@ -562,14 +602,15 @@ async def route_smart_home_tools(
         if len(candidates) >= 1:
             dev = candidates[0]
             next_on = True if target_on is None else target_on
-            # Security guardrail on unlocking front door lock without explicit confirmation
-            if dev.device_type == "lock" and next_on is False:
-                act = {"device_id": dev.id, "is_on": False, "state_payload": {"locked": False}}
+            # Security guardrail on sensitive devices (lock/alarm/camera) without explicit confirmation
+            if dev.device_type in {"lock", "alarm", "camera"} and next_on is False:
+                act_payload = {"locked": False} if dev.device_type == "lock" else {"armed": False}
+                act = {"device_id": dev.id, "is_on": False, "state_payload": act_payload}
                 reply = _localized_msg(
                     response_language,
-                    en=f"Unlocking {dev.name} is a sensitive action. Reply 'yes' to confirm.",
-                    hi=f"{dev.name} अनलॉक करना संवेदनशील कार्रवाई है। पुष्टि करने के लिए 'हाँ' कहें।",
-                    mr=f"{dev.name} अनलॉक करणे संवेदनशील कृती आहे. खात्री करण्यासाठी 'हो' म्हणा.",
+                    en=f"Unlocking/disabling {dev.name} is a sensitive action. Reply 'yes' to confirm.",
+                    hi=f"{dev.name} को बंद/अनलॉक करना संवेदनशील कार्रवाई है। पुष्टि करने के लिए 'हाँ' कहें।",
+                    mr=f"{dev.name} बंद/अनलॉक करणे संवेदनशील कृती आहे. खात्री करण्यासाठी 'हो' म्हणा.",
                 )
                 return ToolRouteOutcome(
                     handled=True,

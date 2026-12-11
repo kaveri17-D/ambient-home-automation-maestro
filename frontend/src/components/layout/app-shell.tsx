@@ -1,12 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
   Bell,
   Bot,
+  CheckSquare,
   Cpu,
   DoorOpen,
   Home,
@@ -27,6 +28,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+const PUBLIC_PATHS = new Set(["/login", "/register"]);
+
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/devices", label: "Devices", icon: Cpu },
@@ -34,6 +37,7 @@ const NAV_ITEMS = [
   { href: "/automations", label: "Automations", icon: Sliders },
   { href: "/sensors", label: "Telemetry", icon: Activity },
   { href: "/ai", label: "Ziva AI", icon: Bot },
+  { href: "/productivity", label: "Productivity", icon: CheckSquare },
   { href: "/simulator", label: "Simulator", icon: Radio },
   { href: "/activity", label: "Security & Alerts", icon: Bell },
   { href: "/settings", label: "Settings", icon: Settings },
@@ -44,6 +48,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, authLoading, wsConnected, simulatorStatus, notifications, logout, error, clearError } =
     useAmbient();
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
 
   if (authLoading) {
     return (
@@ -57,7 +70,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   if (!user) {
-    return <>{children}</>;
+    if (PUBLIC_PATHS.has(pathname)) {
+      return <>{children}</>;
+    }
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#060810] text-slate-300">
+        <span className="text-sm text-slate-400">Redirecting to login...</span>
+      </div>
+    );
   }
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
@@ -71,7 +91,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen bg-[#060810] text-foreground">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-white/[0.06] bg-[#080B14]/95 backdrop-blur-xl lg:flex">
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col border-r border-white/[0.06] bg-[#080B14]/95 backdrop-blur-xl lg:flex">
         <div className="flex h-20 items-center gap-3 px-5">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500/30 to-violet-600/20 text-indigo-300 ring-1 ring-indigo-400/40 shadow-[0_0_20px_rgba(99,102,241,0.25)]">
             <Home className="h-5 w-5" />
@@ -138,9 +158,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile navigation"
+          className="fixed inset-0 z-50 flex lg:hidden"
+        >
           <div className="fixed inset-0 bg-black/75 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
-          <aside className="relative z-10 flex w-64 flex-col border-r border-white/[0.08] bg-[#080B14] p-4">
+          <aside className="relative z-10 flex w-64 flex-col overflow-y-auto border-r border-white/[0.08] bg-[#080B14] p-4">
             <div className="mb-5 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-500/20 text-indigo-300 ring-1 ring-indigo-400/30">
@@ -148,7 +173,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </div>
                 <span className="text-sm font-bold text-white">Ambient Maestro</span>
               </div>
-              <Button variant="ghost" size="icon" onClick={() => setMobileOpen(false)}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="Close navigation"
+                onClick={() => setMobileOpen(false)}
+              >
                 <X className="h-4 w-4" />
               </Button>
             </div>

@@ -8,6 +8,7 @@ from app.api.v1 import (
     automations,
     devices,
     notifications,
+    productivity,
     rooms,
     sensors,
     simulator,
@@ -22,5 +23,6 @@ api_router.include_router(sensors.router)
 api_router.include_router(automations.router)
 api_router.include_router(notifications.router)
 api_router.include_router(ai.router)
+api_router.include_router(productivity.router)
 api_router.include_router(simulator.router)
 api_router.include_router(voice.router)

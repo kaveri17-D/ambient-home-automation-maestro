@@ -47,13 +47,13 @@ export function HeroRoomBanner({
     ? `${roomTempSensor.current_value.toFixed(1)}°C`
     : activeRoom
     ? `${activeRoom.target_temperature}°C`
-    : "22.5°C";
+    : "--";
   const energyDisplay = dailyKwh !== undefined ? `${dailyKwh.toFixed(1)} kWh` : `${totalWatts.toFixed(0)} W`;
   const humidityDisplay = humiditySensor
     ? `${Math.round(humiditySensor.current_value)}%`
     : weather
     ? `${weather.humidity_pct}%`
-    : "45%";
+    : "--";
   const isNominal = !safety || safety.overall_status === "nominal";
 
   return (

@@ -67,9 +67,10 @@ def _to_gemini_schema(schema: dict[str, Any]) -> dict[str, Any]:
         out["enum"] = [str(v) for v in schema["enum"]]
     if raw_type == "object":
         props = schema.get("properties") or {}
-        out["properties"] = {k: _to_gemini_schema(v) for k, v in props.items()}
-        if schema.get("required"):
-            out["required"] = list(schema["required"])
+        if props:
+            out["properties"] = {k: _to_gemini_schema(v) for k, v in props.items()}
+            if schema.get("required"):
+                out["required"] = list(schema["required"])
     elif raw_type == "array":
         items = schema.get("items") or {"type": "string"}
         out["items"] = _to_gemini_schema(items)
@@ -326,8 +327,16 @@ class GeminiProvider(BaseAIProvider):
         completion_tokens = int(usage.get("candidatesTokenCount") or 0)
         total_tokens = int(usage.get("totalTokenCount") or (prompt_tokens + completion_tokens))
 
+        reply_text = "\n".join(text_parts).strip()
+        if not reply_text and not tool_calls:
+            raise ProviderUnavailableError(
+                "Gemini returned an empty response with no tool calls.",
+                provider="gemini",
+                retryable=True,
+            )
+
         return LLMProviderResult(
-            reply_text="\n".join(text_parts).strip(),
+            reply_text=reply_text,
             tool_calls=tool_calls,
             provider="gemini",
             model=self.model_name,

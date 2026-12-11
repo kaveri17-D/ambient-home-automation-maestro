@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Bot, Mic, MicOff, Send, Sparkles } from "lucide-react";
 
 import { api } from "@/lib/api";
@@ -31,6 +31,12 @@ export function VoiceCommandBar({ onExecuted }: { onExecuted?: (res: AICommandRe
   const captureRef = useRef<VoiceCaptureHandle | null>(null);
 
   const listening = capturePhase === "speech_api" || capturePhase === "media_recorder";
+
+  useEffect(() => {
+    return () => {
+      captureRef.current?.stop();
+    };
+  }, []);
 
   const runCommand = async (text: string, mode: "text" | "voice" = "text") => {
     const trimmed = text.trim();
@@ -78,7 +84,7 @@ export function VoiceCommandBar({ onExecuted }: { onExecuted?: (res: AICommandRe
           </div>
           {lastResult && (
             <Badge variant="secondary" className="text-[10px]">
-              {lastResult.used_llm ? "Gemini 2.5" : "Deterministic Fallback"} · {lastResult.latency_ms}ms
+              {lastResult.used_llm ? "Cloud LLM" : "Deterministic Fallback"} · {lastResult.latency_ms}ms
             </Badge>
           )}
         </div>
@@ -91,6 +97,7 @@ export function VoiceCommandBar({ onExecuted }: { onExecuted?: (res: AICommandRe
           className="flex flex-col gap-2 sm:flex-row"
         >
           <Input
+            aria-label="Maestro quick command"
             value={command}
             onChange={(e) => setCommand(e.target.value)}
             placeholder={

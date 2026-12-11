@@ -325,3 +325,68 @@ export interface AIProviderStatusReport {
     last_model?: string | null;
   };
 }
+
+export interface VoiceTurnRecord {
+  id: number;
+  session_id: number;
+  user_id: number;
+  user_utterance: string;
+  normalized_utterance: string;
+  detected_language: string;
+  response_language: string;
+  code_switched: boolean;
+  wake_word_detected: boolean;
+  intent: string;
+  resolved_context: Record<string, unknown>;
+  actions_executed: VoiceChatResult["actions_executed"];
+  assistant_reply: string;
+  tts_provider: string;
+  latency_ms: number;
+  created_at: string;
+}
+
+export interface ZivaReminder {
+  id: number;
+  title: string;
+  due_at: string | null;
+  notes: string;
+  is_completed: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ZivaAlarm {
+  id: number;
+  label: string;
+  time_of_day: string;
+  days_of_week: string[];
+  is_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ZivaTimer {
+  id: number;
+  label: string;
+  duration_seconds: number;
+  ends_at: string;
+  status: "running" | "paused" | "cancelled" | "completed" | string;
+  created_at: string;
+}
+
+export interface ZivaTask {
+  id: number;
+  title: string;
+  priority: "low" | "medium" | "high" | string;
+  due_date: string | null;
+  is_completed: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProductivityOverview {
+  reminders: ZivaReminder[];
+  alarms: ZivaAlarm[];
+  timers: ZivaTimer[];
+  tasks: ZivaTask[];
+}

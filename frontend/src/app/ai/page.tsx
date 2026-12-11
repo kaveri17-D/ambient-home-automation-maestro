@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import { Bot, ShieldAlert, Zap } from "lucide-react";
 
-import { VoiceCommandBar } from "@/components/maestro/voice-command-bar";
 import { useAmbient } from "@/components/providers/ambient-provider";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,22 +24,28 @@ const AGENT_ROSTER = [
 export default function AIPage() {
   const { energy, safety, weather, refreshAll } = useAmbient();
   const [history, setHistory] = useState<AICommandResponse[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(true);
 
   const loadHistory = async () => {
-    const list = await api.listAIHistory();
-    setHistory(list);
+    setLoadingHistory(true);
+    try {
+      const list = await api.listAIHistory();
+      setHistory(list);
+    } catch {
+      // ignore initial history load failure
+    } finally {
+      setLoadingHistory(false);
+    }
   };
 
   useEffect(() => {
-    loadHistory().catch(() => {});
+    void loadHistory();
   }, []);
 
   return (
     <div className="space-y-6">
-      <ZivaSpeechPanel onActionExecuted={() => void refreshAll()} />
-
-      <VoiceCommandBar
-        onExecuted={() => {
+      <ZivaSpeechPanel
+        onActionExecuted={() => {
           void refreshAll();
           void loadHistory();
         }}
@@ -53,7 +58,7 @@ export default function AIPage() {
             LangGraph Multi-Agent Architecture (8 Documented Agents)
           </CardTitle>
           <CardDescription>
-            Gemini 2.5 Pro & Flash orchestration with validated device actions & deterministic fallback
+            Gemini &amp; local Qwen3 orchestration with validated device actions &amp; deterministic fallback
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
@@ -135,7 +140,9 @@ export default function AIPage() {
           <CardTitle>Maestro Command & Agent Trace History</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          {history.length === 0 ? (
+          {loadingHistory ? (
+            <p className="text-xs text-muted-foreground">Loading command history...</p>
+          ) : history.length === 0 ? (
             <p className="text-xs text-muted-foreground">Run a natural-language or voice command above.</p>
           ) : (
             history.map((item) => (

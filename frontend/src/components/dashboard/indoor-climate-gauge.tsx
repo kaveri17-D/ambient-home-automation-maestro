@@ -9,22 +9,37 @@ import type { Device } from "@/types/ambient";
 
 export function IndoorClimateGauge({
   devices,
+  selectedRoomId = "all",
   onUpdated,
 }: {
   devices: Device[];
+  selectedRoomId?: number | "all";
   onUpdated: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
 
-  const acDevice = devices.find((d) => d.device_type === "ac" || d.device_type === "thermostat");
-  const fanDevice = devices.find((d) => d.device_type === "fan");
+  const scoped =
+    selectedRoomId === "all" ? devices : devices.filter((d) => d.room_id === selectedRoomId);
+  const acDevice =
+    scoped.find((d) => d.device_type === "ac" || d.device_type === "thermostat") ||
+    devices.find((d) => d.device_type === "ac" || d.device_type === "thermostat");
+  const fanDevice =
+    scoped.find((d) => d.device_type === "fan") || devices.find((d) => d.device_type === "fan");
 
   const currentTemp = Number(acDevice?.state_payload?.target_temp ?? 22);
-  const currentMode = String(acDevice?.state_payload?.mode ?? "cool");
+  const currentMode = acDevice?.is_on ? String(acDevice?.state_payload?.mode ?? "cool") : "off";
   const currentSpeed = Number(fanDevice?.state_payload?.speed ?? 2);
 
-  const comfortLabel =
-    currentTemp <= 19 ? "Crisp Cool" : currentTemp <= 24 ? "Comfortable" : "Warm Eco";
+  const comfortLabel = !acDevice
+    ? "No climate unit"
+    : !acDevice.is_on
+    ? "Standby"
+    : currentTemp <= 19
+    ? "Crisp Cool"
+    : currentTemp <= 24
+    ? "Comfortable"
+    : "Warm Eco";
 
   const totalTicks = 28;
   const activeRatio = Math.max(0, Math.min(1, (currentTemp - 16) / 14));
@@ -34,13 +49,16 @@ export function IndoorClimateGauge({
     if (!acDevice || !acDevice.is_online || busy) return;
     const nextTemp = Math.max(16, Math.min(30, currentTemp + delta));
     setBusy(true);
+    setErr(null);
     try {
       await api.controlDevice(acDevice.id, {
         is_on: true,
-        state_payload: { target_temp: nextTemp, mode: currentMode },
+        state_payload: { target_temp: nextTemp, mode: currentMode === "off" ? "cool" : currentMode },
         manual_override_minutes: 15,
       });
       onUpdated();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to adjust temperature");
     } finally {
       setBusy(false);
     }
@@ -50,6 +68,7 @@ export function IndoorClimateGauge({
     if (!acDevice || !acDevice.is_online || busy) return;
     const nextMode = currentMode === "cool" ? "eco" : "cool";
     setBusy(true);
+    setErr(null);
     try {
       await api.controlDevice(acDevice.id, {
         is_on: true,
@@ -57,6 +76,8 @@ export function IndoorClimateGauge({
         manual_override_minutes: 15,
       });
       onUpdated();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to switch mode");
     } finally {
       setBusy(false);
     }
@@ -66,6 +87,7 @@ export function IndoorClimateGauge({
     if (!fanDevice || !fanDevice.is_online || busy) return;
     const nextSpeed = currentSpeed >= 3 ? 1 : currentSpeed + 1;
     setBusy(true);
+    setErr(null);
     try {
       await api.controlDevice(fanDevice.id, {
         is_on: true,
@@ -73,12 +95,22 @@ export function IndoorClimateGauge({
         manual_override_minutes: 15,
       });
       onUpdated();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to change fan speed");
     } finally {
       setBusy(false);
     }
   };
 
-  const fanLabel = currentSpeed === 1 ? "Low" : currentSpeed === 2 ? "Medium" : "High";
+  const fanLabel = !fanDevice
+    ? "None"
+    : !fanDevice.is_on
+    ? "Off"
+    : currentSpeed === 1
+    ? "Low"
+    : currentSpeed === 2
+    ? "Medium"
+    : "High";
 
   return (
     <Card>
@@ -202,6 +234,7 @@ export function IndoorClimateGauge({
             </div>
           </button>
         </div>
+        {err && <p className="text-xs text-rose-400">{err}</p>}
       </CardContent>
     </Card>
   );

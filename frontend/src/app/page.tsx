@@ -60,9 +60,9 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6">
       {/* Mockup 2 Inspired 2-Pane Hub Grid (Center Hero+Devices + Right Control Stack) */}
-      <div className="grid gap-6 xl:grid-cols-12">
+      <div className="grid gap-6 md:grid-cols-12">
         {/* Center Column */}
-        <div className="space-y-6 xl:col-span-8">
+        <div className="space-y-6 md:col-span-7 xl:col-span-8">
           <HeroRoomBanner
             userName={user?.full_name || "Home Owner"}
             rooms={rooms}
@@ -85,10 +85,14 @@ export default function DashboardPage() {
         </div>
 
         {/* Right Telemetry & Quick-Control Stack */}
-        <div className="space-y-4 xl:col-span-4">
+        <div className="space-y-4 md:col-span-5 xl:col-span-4">
           <QuickLockPill devices={devices} onUpdated={() => void refreshAll()} />
 
-          <IndoorClimateGauge devices={devices} onUpdated={() => void refreshAll()} />
+          <IndoorClimateGauge
+            devices={devices}
+            selectedRoomId={selectedRoomId}
+            onUpdated={() => void refreshAll()}
+          />
 
           {/* Energy & Live Telemetry Sparkline Card */}
           <Card>
@@ -122,6 +126,7 @@ export default function DashboardPage() {
                     : "Sensor feed"}
                 </span>
                 <select
+                  aria-label="Select telemetry sensor"
                   value={selectedSensorId ?? ""}
                   onChange={(e) => setSelectedSensorId(Number(e.target.value))}
                   className="max-w-[140px] rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] text-slate-200"

@@ -123,7 +123,13 @@ async def transcribe_audio_file(
     db: Session = Depends(get_db),
 ) -> dict:
     _ensure_voice_enabled()
-    raw_bytes = await file.read()
+    settings = get_settings()
+    raw_bytes = await file.read(settings.VOICE_MAX_AUDIO_BYTES + 1)
+    if len(raw_bytes) > settings.VOICE_MAX_AUDIO_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Audio upload exceeds maximum allowed size ({settings.VOICE_MAX_AUDIO_BYTES} bytes).",
+        )
     try:
         return await transcribe_speech_pipeline(
             db,
@@ -187,14 +193,16 @@ def list_voice_session_turns(
     )
     if session is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Voice session not found.")
-    return list(
+    turns = list(
         db.scalars(
             select(VoiceTurn)
             .where(VoiceTurn.session_id == session.id, VoiceTurn.user_id == current_user.id)
-            .order_by(VoiceTurn.id.asc())
+            .order_by(VoiceTurn.id.desc())
             .limit(limit)
         )
     )
+    turns.reverse()
+    return turns
 
 
 @router.post("/speak", response_model=VoiceSpeakResponse)

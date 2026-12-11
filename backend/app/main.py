@@ -226,6 +226,11 @@ async def voice_websocket(
                     user.id, "voice_error", {"detail": "Invalid JSON frame."}
                 )
                 continue
+            if not isinstance(msg, dict):
+                await voice_ws_manager.send_to_user(
+                    user.id, "voice_error", {"detail": "WebSocket frame must be a JSON object."}
+                )
+                continue
 
             msg_type = msg.get("type", "")
             if msg_type == "ping":
@@ -235,7 +240,7 @@ async def voice_websocket(
                 session = create_or_resume_session(
                     db,
                     user_id=user.id,
-                    session_uuid=str(requested_sid) if requested_sid else None,
+                    session_uuid=str(requested_sid)[:64] if requested_sid else None,
                 )
                 active_session_uuid = session.session_uuid
                 audio_buffer.clear()
@@ -275,15 +280,16 @@ async def voice_websocket(
                             {"detail": "No speech detected — say something or type a command below."},
                         )
                         continue
+                    target_session_uuid = active_session_uuid
                     if "session_uuid" in msg and msg.get("session_uuid") is None:
                         session = create_or_resume_session(db, user_id=user.id)
-                        active_session_uuid = session.session_uuid
+                        target_session_uuid = session.session_uuid
                     elif msg.get("session_uuid"):
-                        active_session_uuid = str(msg["session_uuid"])
+                        target_session_uuid = str(msg["session_uuid"])[:64]
                     chat_res = await process_voice_chat_turn(
                         db,
                         user_id=user.id,
-                        session_uuid=active_session_uuid,
+                        session_uuid=target_session_uuid,
                         text=msg.get("text"),
                         audio_base64=msg.get("audio_base64"),
                         audio_format=str(msg.get("audio_format", "wav")),

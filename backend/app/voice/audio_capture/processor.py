@@ -100,6 +100,10 @@ def validate_and_decode_audio(
         )
 
     if fmt == "pcm16":
+        if channels not in {1, 2}:
+            raise AudioValidationError("Channels must be 1 (mono) or 2 (stereo) for PCM16 audio.")
+        if sample_rate < 8000 or sample_rate > 96000:
+            raise AudioValidationError("Sample rate must be between 8000 and 96000 Hz for PCM16 audio.")
         if len(raw_bytes) % (2 * channels) != 0:
             raise AudioValidationError("PCM16 byte length must align with sample width and channels.")
         sample_count = len(raw_bytes) // 2
