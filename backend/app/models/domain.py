@@ -71,6 +71,18 @@ class User(Base):
     tasks: Mapped[list[ZivaTask]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
+    memories: Mapped[list[UserMemory]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    calendar_events: Mapped[list[CalendarEvent]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    scheduled_actions: Mapped[list[ScheduledAction]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    household_memberships: Mapped[list[HouseholdMember]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class Room(Base):
@@ -80,6 +92,9 @@ class Room(Base):
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    household_id: Mapped[int | None] = mapped_column(
+        ForeignKey("households.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     floor: Mapped[str] = mapped_column(String(50), default="Ground", nullable=False)
     room_type: Mapped[str] = mapped_column(String(50), default="living", nullable=False)
@@ -88,6 +103,7 @@ class Room(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     owner: Mapped[User] = relationship(back_populates="rooms")
+    household: Mapped[Household | None] = relationship(back_populates="rooms")
     devices: Mapped[list[Device]] = relationship(
         back_populates="room", cascade="all, delete-orphan"
     )
@@ -454,3 +470,110 @@ class UserOAuthIdentity(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="oauth_identities")
+
+
+class Household(Base):
+    __tablename__ = "households"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    owner_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    members: Mapped[list[HouseholdMember]] = relationship(
+        back_populates="household", cascade="all, delete-orphan"
+    )
+    rooms: Mapped[list[Room]] = relationship(back_populates="household")
+
+
+class HouseholdMember(Base):
+    __tablename__ = "household_members"
+    __table_args__ = (
+        UniqueConstraint("household_id", "user_id", name="uq_household_member"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    household_id: Mapped[int] = mapped_column(
+        ForeignKey("households.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    role: Mapped[str] = mapped_column(String(24), default="member", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    household: Mapped[Household] = relationship(back_populates="members")
+    user: Mapped[User] = relationship(back_populates="household_memberships")
+
+
+class UserMemory(Base):
+    __tablename__ = "user_memories"
+    __table_args__ = (
+        UniqueConstraint("user_id", "memory_key", name="uq_user_memory_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    category: Mapped[str] = mapped_column(String(32), default="preference", nullable=False, index=True)
+    memory_key: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+    last_accessed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="memories")
+
+
+class CalendarEvent(Base):
+    __tablename__ = "calendar_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata", nullable=False)
+    location: Mapped[str] = mapped_column(String(160), default="", nullable=False)
+    recurrence: Mapped[str] = mapped_column(String(24), default="none", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+    user: Mapped[User] = relationship(back_populates="calendar_events")
+
+
+class ScheduledAction(Base):
+    __tablename__ = "scheduled_actions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    device_id: Mapped[int | None] = mapped_column(
+        ForeignKey("devices.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    action_type: Mapped[str] = mapped_column(String(32), default="device_control", nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    target_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    recurrence: Mapped[str] = mapped_column(String(24), default="once", nullable=False)
+    cron_time: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    timezone: Mapped[str] = mapped_column(String(64), default="Asia/Kolkata", nullable=False)
+    run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False, index=True)
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    user: Mapped[User] = relationship(back_populates="scheduled_actions")

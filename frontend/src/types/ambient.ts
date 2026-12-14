@@ -391,9 +391,73 @@ export interface ZivaTask {
   updated_at: string;
 }
 
+export interface CalendarEvent {
+  id: number;
+  title: string;
+  description: string;
+  start_at: string;
+  end_at: string;
+  timezone: string;
+  location: string;
+  recurrence: string;
+  conflicts?: Array<{ id: number; title: string; start_at: string; end_at: string }>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ScheduledAction {
+  id: number;
+  device_id: number | null;
+  action_type: string;
+  title: string;
+  target_payload: Record<string, unknown>;
+  recurrence: string;
+  cron_time: string | null;
+  timezone: string;
+  run_at: string;
+  status: string;
+  last_error: string | null;
+  executed_at: string | null;
+  created_at: string;
+}
+
+export interface UserMemory {
+  id: number;
+  category: string;
+  memory_key: string;
+  content: string;
+  metadata_json: Record<string, unknown>;
+  confidence: number;
+  last_accessed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HouseholdMember {
+  id: number;
+  household_id: number;
+  user_id: number;
+  role: "owner" | "admin" | "member" | "guest" | string;
+  email: string | null;
+  full_name: string | null;
+  created_at: string;
+}
+
+export interface Household {
+  id: number;
+  name: string;
+  owner_id: number;
+  my_role: string;
+  members: HouseholdMember[];
+  shared_room_ids: number[];
+  created_at: string;
+}
+
 export interface ProductivityOverview {
   reminders: ZivaReminder[];
   alarms: ZivaAlarm[];
   timers: ZivaTimer[];
   tasks: ZivaTask[];
+  calendar_events?: CalendarEvent[];
+  scheduled_actions?: ScheduledAction[];
 }

@@ -174,6 +174,63 @@ class CompleteTaskArgs(BaseModel):
     task_id: int
 
 
+class SaveMemoryArgs(BaseModel):
+    category: Literal["preference", "household", "device", "routine", "date", "fact"] = "preference"
+    memory_key: str = Field(min_length=2, max_length=160, description="Short canonical key e.g. bedroom_fan_speed")
+    content: str = Field(min_length=2, max_length=2000, description="Human-readable memory text")
+    metadata_json: dict[str, Any] = Field(default_factory=dict, description="Optional structured preference data e.g. {'room':'bedroom','device_type':'fan','speed':2}")
+
+
+class GetMemoriesArgs(BaseModel):
+    query: str | None = Field(default=None, max_length=200)
+    category: Literal["preference", "household", "device", "routine", "date", "fact"] | None = None
+
+
+class UpdateMemoryArgs(BaseModel):
+    memory_id: int
+    content: str = Field(min_length=2, max_length=2000)
+    category: Literal["preference", "household", "device", "routine", "date", "fact"] | None = None
+
+
+class DeleteMemoryArgs(BaseModel):
+    memory_id: int | None = None
+    memory_key: str | None = None
+
+
+class CreateCalendarEventArgs(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    start_at_iso: str = Field(description="ISO-8601 start datetime e.g. 2026-12-15T10:00:00+05:30")
+    end_at_iso: str | None = Field(default=None, description="Optional ISO-8601 end datetime")
+    location: str = Field(default="", max_length=160)
+    description: str = Field(default="", max_length=1000)
+    recurrence: Literal["none", "daily", "weekly", "monthly"] = "none"
+
+
+class ListCalendarEventsArgs(BaseModel):
+    days_ahead: int = Field(default=7, ge=1, le=90)
+
+
+class DeleteCalendarEventArgs(BaseModel):
+    event_id: int
+
+
+class ScheduleDeviceActionArgs(BaseModel):
+    device_id: int = Field(description="Numeric ID of a user-owned device")
+    title: str = Field(min_length=2, max_length=200, description="Short schedule description")
+    is_on: bool = Field(description="Target ON/OFF state")
+    brightness: int | None = Field(default=None, ge=1, le=100)
+    target_temp: int | None = Field(default=None, ge=16, le=30)
+    speed: int | None = Field(default=None, ge=1, le=3)
+    delay_minutes: int | None = Field(default=None, ge=1, le=10080, description="Relative delay in minutes")
+    run_at_iso: str | None = Field(default=None, description="Explicit ISO-8601 execution datetime")
+    recurrence: Literal["once", "daily", "weekdays"] = "once"
+    confirmed: bool = False
+
+
+class ListScheduledActionsArgs(BaseModel):
+    pass
+
+
 # ------------------------------------------------------------------------------
 # Conversation & Information Tool Schemas
 # ------------------------------------------------------------------------------
@@ -253,6 +310,15 @@ REGISTERED_TOOLS: dict[str, RegisteredTool] = {
     "create_task": RegisteredTool("create_task", "productivity", "Create a personal to-do task.", CreateTaskArgs),
     "list_tasks": RegisteredTool("list_tasks", "productivity", "List the user's tasks.", ListTasksArgs),
     "complete_task": RegisteredTool("complete_task", "productivity", "Mark a user task completed.", CompleteTaskArgs),
+    "save_memory": RegisteredTool("save_memory", "productivity", "Save or update a durable user preference, household fact, or routine memory.", SaveMemoryArgs),
+    "get_memories": RegisteredTool("get_memories", "productivity", "Retrieve saved user memories and preferences.", GetMemoriesArgs),
+    "update_memory": RegisteredTool("update_memory", "productivity", "Update an existing user memory by ID.", UpdateMemoryArgs),
+    "delete_memory": RegisteredTool("delete_memory", "productivity", "Forget/delete a user memory by ID or memory_key.", DeleteMemoryArgs),
+    "create_calendar_event": RegisteredTool("create_calendar_event", "productivity", "Create a calendar event and check schedule conflicts.", CreateCalendarEventArgs),
+    "list_calendar_events": RegisteredTool("list_calendar_events", "productivity", "List today's and upcoming calendar events.", ListCalendarEventsArgs),
+    "delete_calendar_event": RegisteredTool("delete_calendar_event", "productivity", "Delete a user calendar event by ID.", DeleteCalendarEventArgs),
+    "schedule_device_action": RegisteredTool("schedule_device_action", "smart_home", "Schedule a delayed or recurring device action (e.g. turn off in 10 minutes or tomorrow 7 AM).", ScheduleDeviceActionArgs),
+    "list_scheduled_actions": RegisteredTool("list_scheduled_actions", "smart_home", "List pending or past scheduled device actions.", ListScheduledActionsArgs),
     "get_current_time": RegisteredTool("get_current_time", "conversation", "Get current local date & time.", GetCurrentTimeArgs),
     "get_conversation_context": RegisteredTool("get_conversation_context", "conversation", "Inspect active session memory, summary, last target device/room, and recent requests.", GetConversationContextArgs),
     "set_response_language": RegisteredTool("set_response_language", "conversation", "Update preferred response language for this session/user.", SetResponseLanguageArgs),

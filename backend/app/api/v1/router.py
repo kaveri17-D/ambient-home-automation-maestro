@@ -8,6 +8,8 @@ from app.api.v1 import (
     automations,
     devices,
     google_auth,
+    households,
+    memories,
     notifications,
     productivity,
     rooms,
@@ -19,6 +21,8 @@ from app.api.v1 import (
 api_router = APIRouter()
 api_router.include_router(auth.router)
 api_router.include_router(google_auth.router)
+api_router.include_router(households.router)
+api_router.include_router(memories.router)
 api_router.include_router(rooms.router)
 api_router.include_router(devices.router)
 api_router.include_router(sensors.router)

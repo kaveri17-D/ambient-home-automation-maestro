@@ -430,4 +430,75 @@ export const api = {
     }),
   deleteTask: (id: number) =>
     request<void>(`/api/v1/productivity/tasks/${id}`, { method: "DELETE" }),
+
+  // Calendar & Scheduled Actions
+  createCalendarEvent: (payload: {
+    title: string;
+    start_at: string;
+    end_at?: string;
+    location?: string;
+    description?: string;
+    recurrence?: "none" | "daily" | "weekly" | "monthly";
+  }) =>
+    request<import("@/types/ambient").CalendarEvent>("/api/v1/productivity/calendar", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteCalendarEvent: (id: number) =>
+    request<void>(`/api/v1/productivity/calendar/${id}`, { method: "DELETE" }),
+  createScheduledAction: (payload: {
+    device_id?: number | null;
+    title: string;
+    target_payload?: Record<string, unknown>;
+    delay_minutes?: number;
+    run_at?: string;
+    recurrence?: "once" | "daily" | "weekdays";
+  }) =>
+    request<import("@/types/ambient").ScheduledAction>("/api/v1/productivity/scheduled-actions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  cancelScheduledAction: (id: number) =>
+    request<void>(`/api/v1/productivity/scheduled-actions/${id}`, { method: "DELETE" }),
+  runSchedulerTick: () =>
+    request<{ executed_ids: number[]; failed_ids: number[]; completed_timer_ids: number[] }>(
+      "/api/v1/productivity/scheduler/tick",
+      { method: "POST" }
+    ),
+
+  // Long-Term Memories
+  listMemories: (q?: string) =>
+    request<import("@/types/ambient").UserMemory[]>(
+      q ? `/api/v1/memories?q=${encodeURIComponent(q)}` : "/api/v1/memories"
+    ),
+  saveMemory: (payload: {
+    category: "preference" | "household" | "device" | "routine" | "date" | "fact";
+    memory_key: string;
+    content: string;
+  }) =>
+    request<import("@/types/ambient").UserMemory>("/api/v1/memories", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteMemory: (id: number) =>
+    request<void>(`/api/v1/memories/${id}`, { method: "DELETE" }),
+
+  // Households
+  listHouseholds: () => request<import("@/types/ambient").Household[]>("/api/v1/households"),
+  createHousehold: (name: string) =>
+    request<import("@/types/ambient").Household>("/api/v1/households", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  addHouseholdMember: (householdId: number, email: string, role: "admin" | "member" | "guest") =>
+    request<import("@/types/ambient").Household>(`/api/v1/households/${householdId}/members`, {
+      method: "POST",
+      body: JSON.stringify({ email, role }),
+    }),
+  removeHouseholdMember: (householdId: number, memberId: number) =>
+    request<void>(`/api/v1/households/${householdId}/members/${memberId}`, { method: "DELETE" }),
+  shareRoomWithHousehold: (householdId: number, roomId: number) =>
+    request<import("@/types/ambient").Household>(`/api/v1/households/${householdId}/rooms/${roomId}`, {
+      method: "POST",
+    }),
 };

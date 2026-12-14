@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 import re
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import Session
 
-from app.models import Device, Room, Sensor, VoicePreference, VoiceSession, VoiceTurn
+from app.models import (
+    CalendarEvent,
+    Device,
+    HouseholdMember,
+    Room,
+    Sensor,
+    VoicePreference,
+    VoiceSession,
+    VoiceTurn,
+)
+from app.services.memory_service import retrieve_relevant_memories
 from app.voice.conversation.memory import resolve_conversational_context
 from app.voice.voice_session import create_or_resume_session, get_or_create_preferences
 
@@ -98,8 +109,16 @@ def load_privacy_safe_home_snapshot(
     *,
     user_id: int,
 ) -> tuple[list[Room], list[Device], list[Sensor], dict[str, Any]]:
-    """Load strictly user-owned home state excluding sensitive hardware/MQTT identifiers."""
-    rooms = list(db.scalars(select(Room).where(Room.user_id == user_id)))
+    """Load strictly user-owned or household-shared home state excluding sensitive hardware/MQTT IDs."""
+    member_hids = list(
+        db.scalars(select(HouseholdMember.household_id).where(HouseholdMember.user_id == user_id))
+    )
+    room_cond = (
+        or_(Room.user_id == user_id, Room.household_id.in_(member_hids))
+        if member_hids
+        else (Room.user_id == user_id)
+    )
+    rooms = list(db.scalars(select(Room).where(room_cond)))
     room_map = {r.id: r for r in rooms}
     room_ids = list(room_map.keys())
     devices = list(db.scalars(select(Device).where(Device.room_id.in_(room_ids)))) if room_ids else []
@@ -213,11 +232,51 @@ def build_session_memory_bundle(
         for t in recent_rows
     ]
 
+    durable_memories = retrieve_relevant_memories(
+        db,
+        user_id=user_id,
+        query=normalized_utterance,
+        limit=6,
+    )
+    now_utc = datetime.now(UTC)
+    upcoming_events = list(
+        db.scalars(
+            select(CalendarEvent)
+            .where(
+                CalendarEvent.user_id == user_id,
+                CalendarEvent.start_at >= now_utc - timedelta(hours=1),
+                CalendarEvent.start_at <= now_utc + timedelta(days=7),
+            )
+            .order_by(CalendarEvent.start_at.asc())
+            .limit(8)
+        )
+    )
+
     return {
         "context_state": context_state,
         "conversation_summary": existing_summary,
         "recent_turns": recent_turns,
         "resolved_context": resolved,
+        "durable_memories": [
+            {
+                "id": m.id,
+                "category": m.category,
+                "memory_key": m.memory_key,
+                "content": m.content,
+                "metadata": dict(m.metadata_json or {}),
+            }
+            for m in durable_memories
+        ],
+        "upcoming_events": [
+            {
+                "id": ev.id,
+                "title": ev.title,
+                "start_at": ev.start_at.isoformat(),
+                "end_at": ev.end_at.isoformat(),
+                "location": ev.location,
+            }
+            for ev in upcoming_events
+        ],
         "last_action": context_state.get("last_action"),
         "last_device_id": context_state.get("last_device_id"),
         "last_device_name": context_state.get("last_device_name"),

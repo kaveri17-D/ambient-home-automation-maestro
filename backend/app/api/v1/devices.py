@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_owned_device, get_owned_room
 from app.core.database import get_db
 from app.iot.mqtt_bridge import mqtt_bridge
-from app.models import Device, DeviceEvent, Room, User
+from app.models import Device, DeviceEvent, HouseholdMember, Room, User
 from app.schemas import (
     DeviceControlRequest,
     DeviceCreate,
@@ -28,13 +28,23 @@ def list_devices(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[Device]:
-    room_ids = list(db.scalars(select(Room.id).where(Room.user_id == current_user.id)))
+    member_hids = list(
+        db.scalars(
+            select(HouseholdMember.household_id).where(HouseholdMember.user_id == current_user.id)
+        )
+    )
+    room_cond = (
+        or_(Room.user_id == current_user.id, Room.household_id.in_(member_hids))
+        if member_hids
+        else (Room.user_id == current_user.id)
+    )
+    room_ids = list(db.scalars(select(Room.id).where(room_cond)))
+    if room_id is not None and room_id not in room_ids:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room not found.")
     if not room_ids:
         return []
     stmt = select(Device).where(Device.room_id.in_(room_ids))
     if room_id is not None:
-        if room_id not in room_ids:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room not found.")
         stmt = stmt.where(Device.room_id == room_id)
     return list(db.scalars(stmt.order_by(Device.id.asc())))
 
@@ -45,7 +55,7 @@ def create_device(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Device:
-    get_owned_room(payload.room_id, current_user, db)
+    get_owned_room(payload.room_id, current_user, db, require_write=True)
     existing = db.scalar(select(Device).where(Device.hardware_id == payload.hardware_id))
     if existing is not None:
         raise HTTPException(
@@ -90,7 +100,7 @@ async def control_device_endpoint(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Device:
-    device = get_owned_device(device_id, current_user, db)
+    device = get_owned_device(device_id, current_user, db, require_write=True)
     if not device.is_online:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

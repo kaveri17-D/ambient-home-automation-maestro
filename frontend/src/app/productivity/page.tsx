@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { AlarmClock, BellRing, CheckCircle2, Circle, ListTodo, RefreshCw, Timer, Trash2 } from "lucide-react";
+import { AlarmClock, BellRing, Calendar, CheckCircle2, Circle, Clock, ListTodo, RefreshCw, Timer, Trash2 } from "lucide-react";
+
+import { useAmbient } from "@/components/providers/ambient-provider";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -21,6 +23,7 @@ function formatRemaining(endsAtIso: string, status: string, nowMs: number): stri
 }
 
 export default function ProductivityPage() {
+  const { devices } = useAmbient();
   const [data, setData] = useState<ProductivityOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -34,6 +37,14 @@ export default function ProductivityPage() {
   const [timerMins, setTimerMins] = useState("5");
   const [taskTitle, setTaskTitle] = useState("");
   const [taskPriority, setTaskPriority] = useState<"low" | "medium" | "high">("medium");
+  const [calTitle, setCalTitle] = useState("");
+  const [calStart, setCalStart] = useState("");
+  const [calLocation, setCalLocation] = useState("");
+  const [calConflictMsg, setCalConflictMsg] = useState<string | null>(null);
+  const [schedTitle, setSchedTitle] = useState("");
+  const [schedDeviceId, setSchedDeviceId] = useState("");
+  const [schedDelayMins, setSchedDelayMins] = useState("10");
+  const [schedActionOn, setSchedActionOn] = useState(false);
 
   const load = useCallback(async () => {
     setErr(null);
@@ -422,6 +433,222 @@ export default function ProductivityPage() {
                         aria-label={`Delete timer ${tm.label}`}
                         onClick={async () => {
                           await api.deleteTimer(tm.id);
+                          await load();
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Calendar Events */}
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-sm">
+                <Calendar className="h-4 w-4 text-cyan-400" />
+                Calendar &amp; Schedule
+              </CardTitle>
+              <CardDescription>Events with automatic overlap conflict detection</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!calTitle.trim() || !calStart) return;
+                  setCalConflictMsg(null);
+                  try {
+                    const created = await api.createCalendarEvent({
+                      title: calTitle.trim(),
+                      start_at: new Date(calStart).toISOString(),
+                      location: calLocation.trim(),
+                    });
+                    if (created.conflicts && created.conflicts.length > 0) {
+                      setCalConflictMsg(
+                        `Overlap detected with: ${created.conflicts.map((c) => c.title).join(", ")}`
+                      );
+                    }
+                    setCalTitle("");
+                    setCalLocation("");
+                    await load();
+                  } catch (ex) {
+                    setErr(ex instanceof Error ? ex.message : "Failed to create event");
+                  }
+                }}
+                className="flex flex-wrap gap-2"
+              >
+                <Input
+                  placeholder="Event title (e.g. Electrician visit)"
+                  value={calTitle}
+                  onChange={(e) => setCalTitle(e.target.value)}
+                  className="flex-1 min-w-[160px]"
+                />
+                <Input
+                  type="datetime-local"
+                  value={calStart}
+                  onChange={(e) => setCalStart(e.target.value)}
+                  className="w-48"
+                />
+                <Input
+                  placeholder="Location"
+                  value={calLocation}
+                  onChange={(e) => setCalLocation(e.target.value)}
+                  className="w-32"
+                />
+                <Button type="submit" size="sm">
+                  Add
+                </Button>
+              </form>
+              {calConflictMsg && (
+                <p className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200">
+                  {calConflictMsg}
+                </p>
+              )}
+              {(data?.calendar_events ?? []).length === 0 ? (
+                <p className="text-xs text-muted-foreground">No upcoming calendar events.</p>
+              ) : (
+                <div className="space-y-2">
+                  {(data?.calendar_events ?? []).map((ev) => (
+                    <div
+                      key={ev.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <p className="font-semibold text-white">{ev.title}</p>
+                        <p className="text-[11px] text-slate-400">
+                          {new Date(ev.start_at).toLocaleString()}
+                          {ev.location ? ` · ${ev.location}` : ""}
+                        </p>
+                      </div>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Delete event ${ev.title}`}
+                        onClick={async () => {
+                          await api.deleteCalendarEvent(ev.id);
+                          await load();
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Delayed & Recurring Scheduled Actions */}
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between gap-2">
+              <div>
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <Clock className="h-4 w-4 text-violet-400" />
+                  Scheduled Device Actions
+                </CardTitle>
+                <CardDescription>Delayed &amp; recurring device routines</CardDescription>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  await api.runSchedulerTick();
+                  await load();
+                }}
+              >
+                Run Due
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!schedTitle.trim()) return;
+                  try {
+                    await api.createScheduledAction({
+                      title: schedTitle.trim(),
+                      device_id: schedDeviceId ? Number(schedDeviceId) : null,
+                      target_payload: { is_on: schedActionOn },
+                      delay_minutes: Math.max(1, Number(schedDelayMins) || 10),
+                      recurrence: "once",
+                    });
+                    setSchedTitle("");
+                    await load();
+                  } catch (ex) {
+                    setErr(ex instanceof Error ? ex.message : "Failed to schedule action");
+                  }
+                }}
+                className="flex flex-wrap gap-2"
+              >
+                <Input
+                  placeholder="Schedule title (e.g. Lights off)"
+                  value={schedTitle}
+                  onChange={(e) => setSchedTitle(e.target.value)}
+                  className="flex-1 min-w-[140px]"
+                />
+                <select
+                  value={schedDeviceId}
+                  onChange={(e) => setSchedDeviceId(e.target.value)}
+                  className="h-9 rounded-lg border border-input bg-background/70 px-2 text-xs text-white"
+                >
+                  <option value="">Select device...</option>
+                  {devices.map((d) => (
+                    <option key={d.id} value={String(d.id)}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={schedActionOn ? "on" : "off"}
+                  onChange={(e) => setSchedActionOn(e.target.value === "on")}
+                  className="h-9 rounded-lg border border-input bg-background/70 px-2 text-xs text-white"
+                >
+                  <option value="off">Turn OFF</option>
+                  <option value="on">Turn ON</option>
+                </select>
+                <Input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  value={schedDelayMins}
+                  onChange={(e) => setSchedDelayMins(e.target.value)}
+                  className="w-20"
+                  title="Delay in minutes"
+                />
+                <Button type="submit" size="sm">
+                  Schedule
+                </Button>
+              </form>
+              {(data?.scheduled_actions ?? []).length === 0 ? (
+                <p className="text-xs text-muted-foreground">No scheduled device actions.</p>
+              ) : (
+                <div className="space-y-2">
+                  {(data?.scheduled_actions ?? []).map((act) => (
+                    <div
+                      key={act.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-white">{act.title}</span>
+                          <Badge variant={act.status === "executed" ? "success" : act.status === "failed" ? "destructive" : "secondary"}>
+                            {act.status}
+                          </Badge>
+                        </div>
+                        <p className="text-[11px] text-slate-400">
+                          Run at {new Date(act.run_at).toLocaleString()} · {act.recurrence}
+                          {act.last_error ? ` · ${act.last_error}` : ""}
+                        </p>
+                      </div>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Cancel scheduled action ${act.title}`}
+                        onClick={async () => {
+                          await api.cancelScheduledAction(act.id);
                           await load();
                         }}
                       >

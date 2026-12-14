@@ -10,7 +10,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import Session
 
 from app.agents.insights import compute_energy_insights, compute_safety_status
@@ -20,8 +20,11 @@ from app.ai.tool_registry import REGISTERED_TOOLS
 from app.iot.mqtt_bridge import mqtt_bridge
 from app.models import (
     AutomationRule,
+    CalendarEvent,
     Device,
+    HouseholdMember,
     Room,
+    ScheduledAction,
     Sensor,
     VoicePreference,
     VoiceSession,
@@ -31,6 +34,14 @@ from app.models import (
     ZivaTimer,
 )
 from app.services.device_service import control_device
+from app.services.memory_service import (
+    delete_memory,
+    list_memories,
+    retrieve_relevant_memories,
+    save_or_update_memory,
+    update_memory_by_id,
+)
+from app.services.scheduler_service import create_scheduled_action, detect_calendar_conflicts
 
 SENSITIVE_DISABLE_TYPES = {"lock", "alarm", "camera"}
 
@@ -172,9 +183,49 @@ async def execute_tool_call(
             error=f"Invalid tool arguments: {exc.errors()[0].get('msg', 'validation failed')}",
         )
 
-    # Strict per-user scoping on all smart-home objects
-    rooms = list(db.scalars(select(Room).where(Room.user_id == user_id)))
+    # Strict per-user & household-role scoping on all smart-home objects
+    memberships = list(
+        db.scalars(select(HouseholdMember).where(HouseholdMember.user_id == user_id))
+    )
+    member_hids = [m.household_id for m in memberships]
+    writable_hids = {m.household_id for m in memberships if m.role in {"owner", "admin", "member"}}
+    room_cond = (
+        or_(Room.user_id == user_id, Room.household_id.in_(member_hids))
+        if member_hids
+        else (Room.user_id == user_id)
+    )
+    rooms = list(db.scalars(select(Room).where(room_cond)))
     room_map = {r.id: r for r in rooms}
+    writable_room_ids = {
+        r.id for r in rooms if r.user_id == user_id or r.household_id in writable_hids
+    }
+    if tool_call.name in {
+        "control_device",
+        "set_brightness",
+        "set_temperature",
+        "set_fan_speed",
+        "control_room",
+        "control_device_category",
+        "schedule_device_action",
+    }:
+        target_dev_id = getattr(args, "device_id", None)
+        target_room_id = getattr(args, "room_id", None)
+        if target_room_id is not None and target_room_id in room_map and target_room_id not in writable_room_ids:
+            return ToolExecutionResult(
+                tool_call_id=tool_call.id,
+                name=tool_call.name,
+                status="blocked",
+                error="Insufficient household permissions (guest role is read-only).",
+            )
+        if target_dev_id is not None:
+            chk_dev = db.get(Device, target_dev_id)
+            if chk_dev is not None and chk_dev.room_id in room_map and chk_dev.room_id not in writable_room_ids:
+                return ToolExecutionResult(
+                    tool_call_id=tool_call.id,
+                    name=tool_call.name,
+                    status="blocked",
+                    error="Insufficient household permissions (guest role is read-only).",
+                )
     room_ids = list(room_map.keys())
     devices = list(db.scalars(select(Device).where(Device.room_id.in_(room_ids)))) if room_ids else []
     dev_map = {d.id: d for d in devices}
@@ -720,6 +771,263 @@ async def execute_tool_call(
             name=tool_call.name,
             status="ok",
             data={"task": {"id": task.id, "title": task.title, "is_completed": True}},
+        )
+
+    if tool_call.name == "save_memory":
+        row, created = save_or_update_memory(
+            db,
+            user_id=user_id,
+            category=args.category,
+            memory_key=args.memory_key,
+            content=args.content,
+            metadata_json=args.metadata_json,
+        )
+        return ToolExecutionResult(
+            tool_call_id=tool_call.id,
+            name=tool_call.name,
+            status="ok",
+            data={
+                "memory": {
+                    "id": row.id,
+                    "category": row.category,
+                    "memory_key": row.memory_key,
+                    "content": row.content,
+                    "created": created,
+                }
+            },
+        )
+
+    if tool_call.name == "get_memories":
+        rows = (
+            retrieve_relevant_memories(db, user_id=user_id, query=args.query, limit=10)
+            if args.query
+            else list_memories(db, user_id=user_id, category=args.category, limit=20)
+        )
+        return ToolExecutionResult(
+            tool_call_id=tool_call.id,
+            name=tool_call.name,
+            status="ok",
+            data={
+                "memories": [
+                    {
+                        "id": m.id,
+                        "category": m.category,
+                        "memory_key": m.memory_key,
+                        "content": m.content,
+                        "metadata": dict(m.metadata_json or {}),
+                    }
+                    for m in rows
+                ]
+            },
+        )
+
+    if tool_call.name == "update_memory":
+        row = update_memory_by_id(
+            db,
+            user_id=user_id,
+            memory_id=args.memory_id,
+            content=args.content,
+            category=args.category,
+        )
+        if row is None:
+            return ToolExecutionResult(tool_call_id=tool_call.id, name=tool_call.name, status="error", error="Memory not found.")
+        return ToolExecutionResult(
+            tool_call_id=tool_call.id,
+            name=tool_call.name,
+            status="ok",
+            data={"memory": {"id": row.id, "memory_key": row.memory_key, "content": row.content}},
+        )
+
+    if tool_call.name == "delete_memory":
+        ok = delete_memory(db, user_id=user_id, memory_id=args.memory_id, memory_key=args.memory_key)
+        if not ok:
+            return ToolExecutionResult(tool_call_id=tool_call.id, name=tool_call.name, status="error", error="Memory not found.")
+        return ToolExecutionResult(tool_call_id=tool_call.id, name=tool_call.name, status="ok", data={"deleted": True})
+
+    if tool_call.name == "create_calendar_event":
+        try:
+            start_dt = datetime.fromisoformat(args.start_at_iso)
+            if start_dt.tzinfo is None:
+                start_dt = start_dt.replace(tzinfo=ZoneInfo("Asia/Kolkata"))
+            end_dt = (
+                datetime.fromisoformat(args.end_at_iso)
+                if args.end_at_iso
+                else start_dt + timedelta(hours=1)
+            )
+            if end_dt.tzinfo is None:
+                end_dt = end_dt.replace(tzinfo=ZoneInfo("Asia/Kolkata"))
+            if end_dt <= start_dt:
+                raise ValueError("end_at must be after start_at")
+        except ValueError as exc:
+            return ToolExecutionResult(tool_call_id=tool_call.id, name=tool_call.name, status="error", error=str(exc))
+
+        existing = list(db.scalars(select(CalendarEvent).where(CalendarEvent.user_id == user_id)))
+        conflicts = detect_calendar_conflicts(existing, start_at=start_dt, end_at=end_dt)
+        ev = CalendarEvent(
+            user_id=user_id,
+            title=args.title.strip(),
+            description=args.description.strip(),
+            start_at=start_dt.astimezone(UTC),
+            end_at=end_dt.astimezone(UTC),
+            location=args.location.strip(),
+            recurrence=args.recurrence,
+        )
+        db.add(ev)
+        db.commit()
+        db.refresh(ev)
+        return ToolExecutionResult(
+            tool_call_id=tool_call.id,
+            name=tool_call.name,
+            status="ok",
+            data={
+                "event": {
+                    "id": ev.id,
+                    "title": ev.title,
+                    "start_at": ev.start_at.isoformat(),
+                    "end_at": ev.end_at.isoformat(),
+                    "location": ev.location,
+                },
+                "conflicts": conflicts,
+            },
+        )
+
+    if tool_call.name == "list_calendar_events":
+        now_utc = datetime.now(UTC)
+        events = list(
+            db.scalars(
+                select(CalendarEvent)
+                .where(
+                    CalendarEvent.user_id == user_id,
+                    CalendarEvent.start_at >= now_utc - timedelta(hours=1),
+                    CalendarEvent.start_at <= now_utc + timedelta(days=args.days_ahead),
+                )
+                .order_by(CalendarEvent.start_at.asc())
+                .limit(20)
+            )
+        )
+        return ToolExecutionResult(
+            tool_call_id=tool_call.id,
+            name=tool_call.name,
+            status="ok",
+            data={
+                "events": [
+                    {
+                        "id": ev.id,
+                        "title": ev.title,
+                        "start_at": ev.start_at.isoformat(),
+                        "end_at": ev.end_at.isoformat(),
+                        "location": ev.location,
+                    }
+                    for ev in events
+                ]
+            },
+        )
+
+    if tool_call.name == "delete_calendar_event":
+        ev = db.scalar(
+            select(CalendarEvent).where(
+                CalendarEvent.id == args.event_id,
+                CalendarEvent.user_id == user_id,
+            )
+        )
+        if ev is None:
+            return ToolExecutionResult(tool_call_id=tool_call.id, name=tool_call.name, status="error", error="Calendar event not found.")
+        db.delete(ev)
+        db.commit()
+        return ToolExecutionResult(tool_call_id=tool_call.id, name=tool_call.name, status="ok", data={"deleted": True})
+
+    if tool_call.name == "schedule_device_action":
+        dev = dev_map.get(args.device_id)
+        if dev is None:
+            return ToolExecutionResult(tool_call_id=tool_call.id, name=tool_call.name, status="error", error="Device not found.")
+        if (
+            dev.device_type in SENSITIVE_DISABLE_TYPES
+            and args.is_on is False
+            and not (backend_verified_confirmation and args.confirmed)
+        ):
+            pending = _build_pending_confirmation_payload(
+                user_id=user_id,
+                session_uuid=session.session_uuid,
+                reason=f"Explicit confirmation required to schedule disabling/unlocking '{dev.name}'.",
+                actions=[{"device_id": dev.id, "device_name": dev.name, "is_on": False}],
+            )
+            return ToolExecutionResult(
+                tool_call_id=tool_call.id,
+                name=tool_call.name,
+                status="confirmation_required",
+                data={"pending_confirmation": pending},
+            )
+        if args.run_at_iso:
+            try:
+                run_dt = datetime.fromisoformat(args.run_at_iso)
+                if run_dt.tzinfo is None:
+                    run_dt = run_dt.replace(tzinfo=ZoneInfo("Asia/Kolkata"))
+            except ValueError as exc:
+                return ToolExecutionResult(tool_call_id=tool_call.id, name=tool_call.name, status="error", error=str(exc))
+        elif args.delay_minutes is not None:
+            run_dt = datetime.now(UTC) + timedelta(minutes=args.delay_minutes)
+        else:
+            return ToolExecutionResult(tool_call_id=tool_call.id, name=tool_call.name, status="error", error="Provide delay_minutes or run_at_iso.")
+
+        payload = {"is_on": args.is_on}
+        if args.brightness is not None:
+            payload["brightness"] = args.brightness
+        if args.target_temp is not None:
+            payload["target_temp"] = args.target_temp
+        if args.speed is not None:
+            payload["speed"] = args.speed
+
+        scheduled = create_scheduled_action(
+            db,
+            user_id=user_id,
+            device_id=dev.id,
+            action_type="device_control",
+            title=args.title,
+            target_payload=payload,
+            recurrence=args.recurrence,
+            run_at=run_dt,
+        )
+        return ToolExecutionResult(
+            tool_call_id=tool_call.id,
+            name=tool_call.name,
+            status="ok",
+            data={
+                "scheduled_action": {
+                    "id": scheduled.id,
+                    "title": scheduled.title,
+                    "device_name": dev.name,
+                    "run_at": scheduled.run_at.isoformat(),
+                    "recurrence": scheduled.recurrence,
+                    "status": scheduled.status,
+                }
+            },
+        )
+
+    if tool_call.name == "list_scheduled_actions":
+        rows = list(
+            db.scalars(
+                select(ScheduledAction)
+                .where(ScheduledAction.user_id == user_id)
+                .order_by(ScheduledAction.run_at.asc())
+                .limit(20)
+            )
+        )
+        return ToolExecutionResult(
+            tool_call_id=tool_call.id,
+            name=tool_call.name,
+            status="ok",
+            data={
+                "scheduled_actions": [
+                    {
+                        "id": s.id,
+                        "title": s.title,
+                        "status": s.status,
+                        "recurrence": s.recurrence,
+                        "run_at": s.run_at.isoformat(),
+                    }
+                    for s in rows
+                ]
+            },
         )
 
     # ------------------------------------------------------------------

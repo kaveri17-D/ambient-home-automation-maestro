@@ -98,6 +98,8 @@ def _build_system_prompt(
         "sensors": home_snapshot["sensors"],
         "weather": weather,
         "resolved_context": memory_bundle["resolved_context"],
+        "durable_memories": memory_bundle.get("durable_memories", []),
+        "upcoming_events": memory_bundle.get("upcoming_events", []),
         "conversation_summary": memory_bundle["conversation_summary"],
         "last_target": {
             "device_id": memory_bundle["last_device_id"],
@@ -124,10 +126,14 @@ def _build_system_prompt(
         "4. For multi-intent requests (e.g. 'turn off living room lights, set bedroom fan to 2, and check temperature'), "
         "issue multiple appropriate tool calls so all valid requests are executed and summarized accurately.\n"
         "5. HONESTY & TOOL EXECUTION: Device IDs and states are already in `LIVE AUTHENTICATED HOME CONTEXT`. "
-        "Whenever the user asks to turn on/off or adjust a specific device (including follow-ups like 'Turn it off'), "
+        "Whenever the user asks to turn on/off or adjust a specific device (including follow-ups like 'Turn it off' or "
+        "'Set my usual fan setting' resolved from `durable_memories`), "
         "you MUST immediately invoke the mutating tool (`control_device`, `set_brightness`, `set_temperature`, `set_fan_speed`, "
-        "`control_room`, `control_device_category`, or `activate_scene`) rather than stopping after `get_device_state` or replying in text alone. "
-        "NEVER claim a device was turned on/off or adjusted unless the mutating tool actually executed and returned `status='ok'` in this turn.\n"
+        "`control_room`, `control_device_category`, `activate_scene`, or `schedule_device_action` for delayed/scheduled commands) "
+        "rather than stopping after `get_device_state` or replying in text alone. "
+        "When the user asks you to remember, update, or forget a preference/fact, invoke `save_memory`, `update_memory`, or `delete_memory`. "
+        "When the user asks about or creates schedule events, invoke `list_calendar_events` or `create_calendar_event`. "
+        "NEVER claim an action or schedule succeeded unless its tool actually executed and returned `status='ok'` in this turn.\n"
         "6. SAFETY CONFIRMATION GATE: For `lock` devices (`device_type='lock'`), `is_on=true` (`locked=true`) means LOCKED "
         "and `is_on=false` (`locked=false`) means UNLOCKED. Whenever the user asks to unlock a lock or disarm an alarm/camera "
         "(e.g., 'Unlock my front door'), you MUST IMMEDIATELY invoke `control_device(device_id=..., is_on=false)`. "

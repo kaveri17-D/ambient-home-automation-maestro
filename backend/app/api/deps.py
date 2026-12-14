@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.security import decode_access_token
-from app.models import AutomationRule, Device, Room, Sensor, User
+from app.models import AutomationRule, Device, HouseholdMember, Room, Sensor, User
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -40,19 +41,40 @@ def get_current_user(
     return user
 
 
-def get_owned_room(room_id: int, user: User, db: Session) -> Room:
+def _room_accessible(room: Room | None, user: User, db: Session, *, require_write: bool = False) -> bool:
+    if room is None:
+        return False
+    if room.user_id == user.id:
+        return True
+    if room.household_id is None:
+        return False
+    membership = db.scalar(
+        select(HouseholdMember).where(
+            HouseholdMember.household_id == room.household_id,
+            HouseholdMember.user_id == user.id,
+        )
+    )
+    if membership is None:
+        return False
+    if require_write and membership.role not in {"owner", "admin", "member"}:
+        return False
+    return True
+
+
+def get_owned_room(room_id: int, user: User, db: Session, *, require_write: bool = False) -> Room:
     room = db.get(Room, room_id)
-    if room is None or room.user_id != user.id:
+    if not _room_accessible(room, user, db, require_write=require_write):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Room not found.")
+    assert room is not None
     return room
 
 
-def get_owned_device(device_id: int, user: User, db: Session) -> Device:
+def get_owned_device(device_id: int, user: User, db: Session, *, require_write: bool = False) -> Device:
     device = db.get(Device, device_id)
     if device is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
     room = db.get(Room, device.room_id)
-    if room is None or room.user_id != user.id:
+    if not _room_accessible(room, user, db, require_write=require_write):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Device not found.")
     return device
 
@@ -62,7 +84,7 @@ def get_owned_sensor(sensor_id: int, user: User, db: Session) -> Sensor:
     if sensor is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sensor not found.")
     room = db.get(Room, sensor.room_id)
-    if room is None or room.user_id != user.id:
+    if not _room_accessible(room, user, db, require_write=False):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sensor not found.")
     return sensor
 

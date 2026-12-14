@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 from contextlib import asynccontextmanager
 from typing import Any
@@ -32,9 +34,25 @@ setup_logging()
 settings = get_settings()
 
 
+async def _local_scheduler_loop() -> None:
+    """Periodic scheduler tick for local/self-hosted deployments (disabled on Vercel)."""
+    from app.core.database import SessionLocal
+    from app.services.scheduler_service import process_due_scheduled_actions, process_due_timers
+
+    while True:
+        try:
+            with SessionLocal() as db:
+                await process_due_scheduled_actions(db)
+                await process_due_timers(db)
+        except Exception:
+            pass
+        await asyncio.sleep(5.0)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings.validate_startup()
+    scheduler_task: asyncio.Task[None] | None = None
     if settings.is_vercel:
         init_serverless_database()
         if "localhost" not in settings.REDIS_URL and "127.0.0.1" not in settings.REDIS_URL:
@@ -43,9 +61,14 @@ async def lifespan(app: FastAPI):
         await redis_manager.connect()
         await mqtt_bridge.start()
         await iot_simulator.start()
+        scheduler_task = asyncio.create_task(_local_scheduler_loop())
     try:
         yield
     finally:
+        if scheduler_task is not None:
+            scheduler_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await scheduler_task
         if not settings.is_vercel:
             await iot_simulator.stop()
             await mqtt_bridge.stop()

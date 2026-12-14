@@ -1,33 +1,47 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Cpu, Languages, RefreshCw, Server, ShieldCheck } from "lucide-react";
+import { Brain, Cpu, Languages, RefreshCw, Server, ShieldCheck, Trash2, Users } from "lucide-react";
 
 import { useAmbient } from "@/components/providers/ambient-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import type { AIProviderStatusReport, VoicePreference } from "@/types/ambient";
+import type { AIProviderStatusReport, Household, UserMemory, VoicePreference } from "@/types/ambient";
 
 export default function SettingsPage() {
-  const { health, user, wsConnected, refreshAll } = useAmbient();
+  const { health, user, rooms, wsConnected, refreshAll } = useAmbient();
   const [aiStatus, setAiStatus] = useState<AIProviderStatusReport | null>(null);
   const [loadingAi, setLoadingAi] = useState(true);
   const [aiErr, setAiErr] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<VoicePreference | null>(null);
   const [prefMsg, setPrefMsg] = useState<string | null>(null);
+  const [memories, setMemories] = useState<UserMemory[]>([]);
+  const [memKey, setMemKey] = useState("");
+  const [memContent, setMemContent] = useState("");
+  const [memMsg, setMemMsg] = useState<string | null>(null);
+  const [households, setHouseholds] = useState<Household[]>([]);
+  const [hhName, setHhName] = useState("");
+  const [memberEmail, setMemberEmail] = useState("");
+  const [memberRole, setMemberRole] = useState<"admin" | "member" | "guest">("member");
+  const [hhMsg, setHhMsg] = useState<string | null>(null);
 
   const loadAiStatus = async () => {
     setLoadingAi(true);
     setAiErr(null);
     try {
-      const [status, voicePrefs] = await Promise.all([
+      const [status, voicePrefs, memList, hhList] = await Promise.all([
         api.getAIProvidersStatus(),
         api.getVoicePreferences().catch(() => null),
+        api.listMemories().catch(() => []),
+        api.listHouseholds().catch(() => []),
       ]);
       setAiStatus(status);
       if (voicePrefs) setPrefs(voicePrefs);
+      setMemories(memList);
+      setHouseholds(hhList);
     } catch (e) {
       setAiStatus(null);
       setAiErr(e instanceof Error ? e.message : "Failed to load AI provider status");
@@ -214,6 +228,209 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
       )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Brain className="h-4 w-4 text-sky-400" />
+            Ziva Long-Term Memories
+          </CardTitle>
+          <CardDescription>
+            Persistent user-isolated preferences, routines &amp; facts injected into Ziva&apos;s AI context
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3 text-xs">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!memKey.trim() || !memContent.trim()) return;
+              setMemMsg(null);
+              try {
+                await api.saveMemory({
+                  category: "preference",
+                  memory_key: memKey.trim(),
+                  content: memContent.trim(),
+                });
+                setMemKey("");
+                setMemContent("");
+                setMemories(await api.listMemories());
+                setMemMsg("Memory saved.");
+              } catch (ex) {
+                setMemMsg(ex instanceof Error ? ex.message : "Failed to save memory");
+              }
+            }}
+            className="flex flex-wrap gap-2"
+          >
+            <Input
+              placeholder="Key (e.g. bedroom_fan_speed)"
+              value={memKey}
+              onChange={(e) => setMemKey(e.target.value)}
+              className="w-52"
+            />
+            <Input
+              placeholder="Preference or fact (e.g. Prefer bedroom fan at speed 2)"
+              value={memContent}
+              onChange={(e) => setMemContent(e.target.value)}
+              className="flex-1 min-w-[200px]"
+            />
+            <Button type="submit" size="sm">
+              Save Memory
+            </Button>
+          </form>
+          {memMsg && <p className="text-emerald-400">{memMsg}</p>}
+          {memories.length === 0 ? (
+            <p className="text-muted-foreground">No saved long-term memories yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {memories.map((m) => (
+                <div
+                  key={m.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/40 px-3 py-2"
+                >
+                  <div>
+                    <span className="font-semibold text-foreground">{m.memory_key}</span>{" "}
+                    <Badge variant="secondary">{m.category}</Badge>
+                    <p className="text-muted-foreground">{m.content}</p>
+                  </div>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    aria-label={`Forget ${m.memory_key}`}
+                    onClick={async () => {
+                      await api.deleteMemory(m.id);
+                      setMemories(await api.listMemories());
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-violet-400" />
+            Household &amp; Shared Rooms
+          </CardTitle>
+          <CardDescription>
+            Create households, assign member/guest roles, and share rooms safely
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 text-xs">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!hhName.trim()) return;
+              setHhMsg(null);
+              try {
+                await api.createHousehold(hhName.trim());
+                setHhName("");
+                setHouseholds(await api.listHouseholds());
+                setHhMsg("Household created.");
+              } catch (ex) {
+                setHhMsg(ex instanceof Error ? ex.message : "Failed to create household");
+              }
+            }}
+            className="flex flex-wrap gap-2"
+          >
+            <Input
+              placeholder="New household name (e.g. Deshmukh Home)"
+              value={hhName}
+              onChange={(e) => setHhName(e.target.value)}
+              className="flex-1 min-w-[200px]"
+            />
+            <Button type="submit" size="sm">
+              Create Household
+            </Button>
+          </form>
+          {hhMsg && <p className="text-emerald-400">{hhMsg}</p>}
+          {households.length === 0 ? (
+            <p className="text-muted-foreground">No households configured yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {households.map((hh) => (
+                <div
+                  key={hh.id}
+                  className="space-y-2 rounded-lg border border-border/70 bg-background/40 p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">{hh.name}</span>
+                    <Badge variant="secondary">Role: {hh.my_role}</Badge>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {hh.members.map((mem) => (
+                      <Badge key={mem.id} variant="secondary" className="gap-1.5">
+                        {mem.email ?? `User #${mem.user_id}`} ({mem.role})
+                      </Badge>
+                    ))}
+                  </div>
+                  {(hh.my_role === "owner" || hh.my_role === "admin") && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <Input
+                        placeholder="Member email"
+                        value={memberEmail}
+                        onChange={(e) => setMemberEmail(e.target.value)}
+                        className="w-52"
+                      />
+                      <select
+                        value={memberRole}
+                        onChange={(e) =>
+                          setMemberRole(e.target.value as "admin" | "member" | "guest")
+                        }
+                        className="h-9 rounded-lg border border-input bg-background/70 px-2 text-xs"
+                      >
+                        <option value="member">Member (Read + Control)</option>
+                        <option value="guest">Guest (Read-only)</option>
+                        <option value="admin">Admin</option>
+                      </select>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
+                          if (!memberEmail.trim()) return;
+                          try {
+                            await api.addHouseholdMember(hh.id, memberEmail.trim(), memberRole);
+                            setMemberEmail("");
+                            setHouseholds(await api.listHouseholds());
+                            setHhMsg("Member added.");
+                          } catch (ex) {
+                            setHhMsg(ex instanceof Error ? ex.message : "Failed to add member");
+                          }
+                        }}
+                      >
+                        Add Member
+                      </Button>
+                      {rooms.length > 0 && (
+                        <select
+                          defaultValue=""
+                          onChange={async (e) => {
+                            if (!e.target.value) return;
+                            await api.shareRoomWithHousehold(hh.id, Number(e.target.value));
+                            setHouseholds(await api.listHouseholds());
+                            setHhMsg("Room shared with household.");
+                          }}
+                          className="h-9 rounded-lg border border-input bg-background/70 px-2 text-xs"
+                        >
+                          <option value="">Share a room...</option>
+                          {rooms.map((r) => (
+                            <option key={r.id} value={String(r.id)}>
+                              {r.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

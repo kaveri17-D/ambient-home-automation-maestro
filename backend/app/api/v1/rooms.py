@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_owned_room
 from app.core.database import get_db
-from app.models import Room, User
+from app.models import HouseholdMember, Room, User
 from app.schemas import RoomCreate, RoomRead, RoomUpdate
 
 router = APIRouter(prefix="/rooms", tags=["Rooms"])
@@ -19,9 +19,17 @@ def list_rooms(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[Room]:
-    return list(
-        db.scalars(select(Room).where(Room.user_id == current_user.id).order_by(Room.id.asc()))
+    member_households = list(
+        db.scalars(
+            select(HouseholdMember.household_id).where(HouseholdMember.user_id == current_user.id)
+        )
     )
+    condition = (
+        or_(Room.user_id == current_user.id, Room.household_id.in_(member_households))
+        if member_households
+        else (Room.user_id == current_user.id)
+    )
+    return list(db.scalars(select(Room).where(condition).order_by(Room.id.asc())))
 
 
 @router.post("", response_model=RoomRead, status_code=status.HTTP_201_CREATED)
