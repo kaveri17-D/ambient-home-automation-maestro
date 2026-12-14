@@ -573,6 +573,7 @@ def test_hf_asr_adapter_and_ogg_audio_validation(
 
     # Without HF_TOKEN, silent WebM audio returns clear asr_model_unconfigured diagnostic
     monkeypatch.setenv("HF_TOKEN", "")
+    monkeypatch.setenv("VERCEL", "1")
     get_settings.cache_clear()
     try:
         token = _login(stage4_client)

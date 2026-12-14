@@ -143,7 +143,7 @@ class HTTPInferenceASRAdapter(BaseASRAdapter):
 
 
 class LocalFallbackASRAdapter(BaseASRAdapter):
-    """Local Stage 1 fallback: preserves client speech transcript hints or reports unconfigured ASR."""
+    """Local Stage 1/7 fallback: preserves client hints or delegates audio locally to Faster-Whisper."""
 
     async def transcribe(
         self,
@@ -160,6 +160,13 @@ class LocalFallbackASRAdapter(BaseASRAdapter):
                 confidence=0.95,
                 language_hint=language_hint,
             )
+        settings = get_settings()
+        if not settings.is_vercel and frame.raw_bytes:
+            local_res = await FasterWhisperLocalASRAdapter(
+                model_size=settings.VOICE_WHISPER_MODEL
+            ).transcribe(frame, language_hint=language_hint, text_hint=text_hint)
+            if local_res.provider != "faster_whisper_unavailable":
+                return local_res
         return ASRResult(
             text="",
             provider="fallback_unconfigured",

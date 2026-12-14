@@ -145,7 +145,7 @@ export function startDualEngineVoiceCapture(options: DualVoiceCaptureOptions): V
         }
         if (res.asr_status === "asr_model_unconfigured") {
           options.onError(
-            `Browser Speech API blocked (${speechErrCode} error) and HF_TOKEN is not set for server audio transcription — use Chrome/Edge with Google Speech enabled, add HF_TOKEN in Vercel, or type your command below.`
+            `Browser Speech API is unavailable (${speechErrCode}) and no server ASR model is active on this host. Run Ziva locally for offline Faster-Whisper ASR, use Chrome/Edge with Web Speech, or type your command below.`
           );
           return;
         }
@@ -234,7 +234,31 @@ export function startDualEngineVoiceCapture(options: DualVoiceCaptureOptions): V
       activeRecognition = recognition;
       options.onPhaseChange("speech_api");
 
+      let speechWatchdog: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+        if (!gotSpeech && !submitted && !handedOffToRecorder && !handledError && !cancelled) {
+          handedOffToRecorder = true;
+          try {
+            recognition.stop();
+          } catch {
+            // ignore stop errors
+          }
+          if (activeStream) {
+            runMediaRecorderFallback(activeStream, "timeout");
+          } else {
+            options.onPhaseChange("idle");
+            options.onError("Voice capture timed out — please try again or type your command.");
+          }
+        }
+      }, 10000);
+      const clearWatchdog = () => {
+        if (speechWatchdog) {
+          clearTimeout(speechWatchdog);
+          speechWatchdog = null;
+        }
+      };
+
       recognition.onresult = (event) => {
+        clearWatchdog();
         gotSpeech = true;
         let combined = "";
         let hasFinal = false;
@@ -256,6 +280,7 @@ export function startDualEngineVoiceCapture(options: DualVoiceCaptureOptions): V
       };
 
       recognition.onerror = (event) => {
+        clearWatchdog();
         const code = event?.error || "unknown";
         if ((code === "network" || code === "service-not-allowed") && !gotSpeech && activeStream) {
           handedOffToRecorder = true;
@@ -285,6 +310,7 @@ export function startDualEngineVoiceCapture(options: DualVoiceCaptureOptions): V
       };
 
       recognition.onend = () => {
+        clearWatchdog();
         if (handedOffToRecorder) return;
         cleanupMedia();
         options.onPhaseChange("idle");

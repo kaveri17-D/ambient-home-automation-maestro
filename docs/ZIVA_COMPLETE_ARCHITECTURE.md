@@ -33,3 +33,10 @@
 | Local Neural ASR/TTS (`faster-whisper`, `piper-tts`, `mms-tts-mar`) | No (excluded to stay < 500 MB; uses browser Web Speech / `HF_TOKEN`) | Yes (CPU `int8`/ONNX, `0 MB` GPU VRAM) |
 | Continuous 5 s Background Scheduler & Always-On Wake Word | No (serverless request-scoped; manual `/scheduler/tick` works) | Yes (`_local_scheduler_loop` in `main.py`) |
 | Physical MQTT Broker (Mosquitto) & ESP32 Nodes | No | Yes |
+
+---
+
+## 3. Operational & Migration Notes
+
+- **Alembic Head (`f6a8e219d3e4`):** The latest schema migration resides in `backend/alembic/versions/f6a8e219d3e4_add_memory_calendar_schedule_households.py` with `revision = "f6a8e219d3e4"` (`down_revision = "e5f7a318b9c2"`). Note the `b219` vs `e219` character difference between filename and revision ID — do not alter `revision` on already-stamped databases.
+- **Local Voice ASR Fallback (`asr_adapter.py` & `voice-capture.ts`):** When running locally (`not VERCEL`), `LocalFallbackASRAdapter` automatically delegates raw microphone audio frames to `FasterWhisperLocalASRAdapter` (`int8` CPU, `0 MB` VRAM) even when `HF_TOKEN` is unset. On Vercel Serverless (`VERCEL=1`), `asr_model_unconfigured` is still returned cleanly if `HF_TOKEN` is absent. Frontend `startDualEngineVoiceCapture` also enforces a 10 s `speechWatchdog` timeout so `SpeechRecognition` never stalls indefinitely.

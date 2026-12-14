@@ -121,3 +121,46 @@ def test_faster_whisper_marathi_small_guard_and_malformed_audio(
     finally:
         _WHISPER_CACHE.pop("small", None)
         get_settings.cache_clear()
+
+
+def test_local_fallback_asr_delegates_to_faster_whisper_without_hf_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.voice.speech_recognition.asr_adapter import LocalFallbackASRAdapter
+
+    class FakeModel:
+        def transcribe(self, audio_input, language=None, beam_size=1, **kwargs):
+            return [SimpleNamespace(text="turn on living room light")], SimpleNamespace(
+                language="en", language_probability=0.95
+            )
+
+    _WHISPER_CACHE["small"] = FakeModel()
+    try:
+        monkeypatch.setenv("VOICE_ASR_PROVIDER", "fallback")
+        monkeypatch.setenv("HF_TOKEN", "")
+        monkeypatch.delenv("VERCEL", raising=False)
+        get_settings.cache_clear()
+
+        frame = AudioFrame(
+            pcm16_samples=[100] * 320,
+            raw_bytes=b"\x64\x00" * 320,
+            sample_rate=16000,
+            channels=1,
+            duration_seconds=0.02,
+            audio_format="pcm16",
+        )
+        import asyncio
+
+        res = asyncio.run(LocalFallbackASRAdapter().transcribe(frame, language_hint="en-IN"))
+        assert res.status == "ok"
+        assert res.provider == "faster_whisper_local"
+        assert res.text == "turn on living room light"
+
+        # On Vercel serverless, must NOT attempt local faster-whisper
+        monkeypatch.setenv("VERCEL", "1")
+        get_settings.cache_clear()
+        vercel_res = asyncio.run(LocalFallbackASRAdapter().transcribe(frame, language_hint="en-IN"))
+        assert vercel_res.status == "asr_model_unconfigured"
+    finally:
+        _WHISPER_CACHE.pop("small", None)
+        get_settings.cache_clear()
