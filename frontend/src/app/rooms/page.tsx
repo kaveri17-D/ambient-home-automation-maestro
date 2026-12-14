@@ -32,7 +32,7 @@ export default function RoomsPage() {
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm<RoomForm>({
+  } = useForm({
     resolver: zodResolver(roomSchema),
     defaultValues: { name: "", floor: "Ground", room_type: "living", target_temperature: 22.5 },
   });

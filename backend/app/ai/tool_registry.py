@@ -388,7 +388,9 @@ _CORE_HOME_TOOLS = {
 
 _MUTATION_HINTS = (
     "turn on", "turn off", "switch on", "switch off", "dim ", "set ", "unlock", "lock ",
-    "chalu", "band", "karo", "kar de", "kar ", "चालू", "बंद", "करो", "कर.", "सेट",
+    "chalu", "band", "karo", "kar de", "kar ", "चालू", "बंद", "बन्द", "करो", "कर दो",
+    "करा", "कर.", "सेट", "जलाओ", "बुझाओ", "बढ़ा", "कम कर", "लाव", "लावा", "कमी कर", "वाढव",
+    "डिग्री", "percent", "%",
 )
 _QUERY_HINTS = ("list", "show", "status", "which", "offline", "check", "कितने", "कोणते", "तपास", "माहिती")
 
@@ -402,15 +404,28 @@ def select_tools_for_turn(utterance: str, *, compact: bool = False) -> list[dict
     selected = set(_CORE_HOME_TOOLS)
     if any(k in low for k in _MUTATION_HINTS) and not any(q in low for q in _QUERY_HINTS):
         selected.discard("get_devices")
-    if any(k in low for k in ("remember", "forget", "prefer", "usual", "memory", "yaad", "याद", "लक्षात")):
+    is_reminder_req = any(
+        k in low for k in ("remind", "याद दिला", "आठवण करून", "alarm", "timer", "task", "wake", "uthav", "उठा", "उठव", "अलार्म", "वाजता", "बजे", "रिमाइंडर")
+    )
+    if any(
+        k in low
+        for k in (
+            "remember", "forget", "prefer", "usual", "memory", "yaad", "याद", "लक्षात",
+            "my name", "i like", "i live", "favorite", "favourite", "always ", "preference",
+            "what is my", "who am i", "save ", "note that", "मेरा नाम", "मुझे पसंद",
+            "माझं नाव", "मला आवडतं",
+        )
+    ) and not ("याद दिला" in low or "remind" in low):
         selected.update({"save_memory", "get_memories", "update_memory", "delete_memory"})
-    if any(k in low for k in ("remind", "alarm", "timer", "task", "wake", "uthav", "उठा", "अलार्म")):
+    if is_reminder_req:
         selected.update({"create_reminder", "list_reminders", "create_alarm", "create_timer", "create_task", "list_tasks"})
+    if any(k in low for k in ("language", "marathi", "hindi", "english", "मराठी", "हिंदी", "बोला", "बोल")):
+        selected.add("set_response_language")
     if any(k in low for k in ("calendar", "meeting", "schedule", "after ", "minutes", "मिनट", "नंबर", "pm", "am")):
         selected.update({"create_calendar_event", "list_calendar_events", "schedule_device_action", "list_scheduled_actions"})
-    if any(k in low for k in ("weather", "mausam", "हवामान", "rain", "temperature outside")):
+    if any(k in low for k in ("weather", "mausam", "हवामान", "rain", "पाऊस", "बारिश", "temperature outside")):
         selected.add("get_weather")
-    if any(k in low for k in ("calculate", "convert", "translate", "time", "baje", "कितने बजे")):
+    if any(k in low for k in ("calculate", "convert", "translate", "time", "baje", "कितने बजे", "अनुवाद", "भाषांतर")):
         selected.update({"get_current_time", "perform_calculation", "convert_units", "translate_text"})
     if any(k in low for k in ("automation", "rule", "insight", "energy", "offline", "room")):
         selected.update({"create_automation", "get_home_insights", "get_rooms"})

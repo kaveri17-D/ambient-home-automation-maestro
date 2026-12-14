@@ -88,7 +88,12 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
   const captureRef = useRef<VoiceCaptureHandle | null>(null);
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const onActionRef = useRef(onActionExecuted);
-  onActionRef.current = onActionExecuted;
+  useEffect(() => {
+    onActionRef.current = onActionExecuted;
+  }, [onActionExecuted]);
+  const playTtsRef = useRef<
+    ((b64: string, mime?: string, fallbackText?: string, fallbackLang?: string) => void) | null
+  >(null);
   const storageKey = user ? `ziva_session_${user.id}` : null;
 
   const stopAllPlayback = () => {
@@ -228,7 +233,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
               onActionRef.current?.();
             }
             if (reply.tts_audio_base64) {
-              playTtsRef.current(
+              playTtsRef.current?.(
                 reply.tts_audio_base64,
                 reply.tts_mime_type || "audio/wav",
                 reply.assistant_reply,
@@ -272,8 +277,9 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
       if (fallbackText) speakWithBrowserTts(fallbackText, fallbackLang);
     }
   };
-  const playTtsRef = useRef(playTtsAudio);
-  playTtsRef.current = playTtsAudio;
+  useEffect(() => {
+    playTtsRef.current = playTtsAudio;
+  });
 
   const handlePlayReply = (turn: VoiceChatResult) => {
     if (turn.tts_audio_base64) {

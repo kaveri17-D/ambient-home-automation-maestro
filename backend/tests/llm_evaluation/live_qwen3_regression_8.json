@@ -1,0 +1,58 @@
+[
+  {
+    "id": "D-05",
+    "ok": false,
+    "reason": "expected_tool=get_devices got=[]",
+    "tools": []
+  },
+  {
+    "id": "D-06",
+    "ok": true,
+    "reason": "ok",
+    "tools": [
+      "create_reminder"
+    ]
+  },
+  {
+    "id": "E-02",
+    "ok": false,
+    "reason": "expected_tool=control_device got=['set_fan_speed']",
+    "tools": [
+      "set_fan_speed"
+    ]
+  },
+  {
+    "id": "E-03",
+    "ok": true,
+    "reason": "ok",
+    "tools": [
+      "create_alarm"
+    ]
+  },
+  {
+    "id": "E-05",
+    "ok": false,
+    "reason": "expected_tool=get_sensor_readings got=[]",
+    "tools": []
+  },
+  {
+    "id": "E-06",
+    "ok": false,
+    "reason": "expected_tool=set_response_language got=[]",
+    "tools": []
+  },
+  {
+    "id": "H-02",
+    "ok": false,
+    "reason": "expected_tool=get_memories got=[]",
+    "tools": []
+  },
+  {
+    "id": "H-03",
+    "ok": false,
+    "reason": "expected_tool=update_memory got=['save_memory']",
+    "tools": [
+      "save_memory"
+    ]
+  }
+]

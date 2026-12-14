@@ -40,7 +40,7 @@ export default function DevicesPage() {
     setValue,
     watch,
     formState: { errors, isSubmitting },
-  } = useForm<DeviceForm>({
+  } = useForm({
     resolver: zodResolver(deviceSchema),
     defaultValues: {
       room_id: rooms[0]?.id ?? 0,

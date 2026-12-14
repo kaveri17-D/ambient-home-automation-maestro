@@ -236,6 +236,16 @@ class FasterWhisperLocalASRAdapter(BaseASRAdapter):
         # faster-whisper-small enters a 47s repetition loop on `language="mr"`;
         # decoding Marathi via Whisper's Devanagari `hi` head finishes in ~2.4s.
         whisper_lang = "hi" if (self.model_size == "small" and hint_code == "mr") else hint_code
+        if whisper_lang == "en":
+            domain_prompt = (
+                "Ziva smart home commands: lights, fan, AC, bedroom, living room, kitchen, "
+                "turn on, turn off, brightness, temperature."
+            )
+        else:
+            domain_prompt = (
+                "Ziva smart home commands: lights, fan, AC, bedroom, living room, kitchen, "
+                "turn on, turn off, दिवे, लाइट, पंखा, एसी, हॉलमधले, बेडरूम, बंद कर, चालू कर, झिवा."
+            )
         try:
             segs, info = model.transcribe(
                 audio_input,
@@ -243,6 +253,7 @@ class FasterWhisperLocalASRAdapter(BaseASRAdapter):
                 beam_size=1,
                 vad_filter=True,
                 condition_on_previous_text=False,
+                initial_prompt=domain_prompt,
             )
             transcript = " ".join(s.text.strip() for s in segs).strip()
         except Exception as exc:
@@ -334,7 +345,9 @@ class GeminiAudioASRAdapter(BaseASRAdapter):
         prompt = (
             "Transcribe the spoken audio verbatim in its original language "
             "(English, Hindi, Marathi, or Hinglish). Return only the exact transcript text "
-            "with no extra commentary or quotes. If there is no intelligible speech, return an empty string."
+            "with no extra commentary or quotes. Smart-home terms may include Ziva, lights, "
+            "fan, AC, bedroom, living room, kitchen, turn on/off, दिवे, लाइट, पंखा, एसी, "
+            "चालू कर, बंद कर. If there is no intelligible speech, return an empty string."
             + lang_clause
         )
         body = {

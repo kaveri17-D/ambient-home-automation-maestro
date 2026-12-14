@@ -68,3 +68,4 @@ tmp/
 *.pt
 *.safetensors
 models_cache/
+.pio/

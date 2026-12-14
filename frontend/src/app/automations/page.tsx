@@ -39,7 +39,7 @@ export default function AutomationsPage() {
     setValue,
     watch,
     formState: { errors, isSubmitting },
-  } = useForm<RuleForm>({
+  } = useForm({
     resolver: zodResolver(ruleSchema),
     defaultValues: {
       name: "",
