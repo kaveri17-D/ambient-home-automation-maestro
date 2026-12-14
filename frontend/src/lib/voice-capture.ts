@@ -159,6 +159,13 @@ export function startDualEngineVoiceCapture(options: DualVoiceCaptureOptions): V
           );
           return;
         }
+        if (res.asr_status === "asr_request_failed" || res.asr_status === "audio_decode_error" || res.asr_status === "empty_audio") {
+          const providerLabel = res.asr_provider || "Server ASR";
+          options.onError(
+            `${providerLabel} could not transcribe audio (${res.asr_status}) — please retry or type your command below.`
+          );
+          return;
+        }
         if (!res.vad_speech_detected) {
           options.onError(
             "No speech detected in recorded audio (no-speech) — check your mic permissions or type your command below."

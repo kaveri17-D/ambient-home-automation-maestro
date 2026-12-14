@@ -801,14 +801,17 @@ class ConversationEngine:
     def _empty_transcript_prompt(asr_status: str, response_language: str) -> str:
         if asr_status == "asr_model_unconfigured":
             return (
-                "Server audio transcription requires HF_TOKEN — enable Chrome/Edge Web Speech, "
-                "set HF_TOKEN in Vercel, or type your command below."
+                "No server ASR model is active on this host — configure Gemini or Faster-Whisper ASR, "
+                "use Chrome/Edge Web Speech, or type your command below."
             )
         if asr_status.startswith("remote_error_"):
             code = asr_status.replace("remote_error_", "")
             return (
-                f"Hugging Face audio transcription returned HTTP {code} — check that your HF_TOKEN "
-                "has 'Make calls to Inference Providers' permission enabled, or type your command below."
+                f"Server audio transcription returned HTTP {code} — please retry or type your command below."
+            )
+        if asr_status in {"asr_request_failed", "audio_decode_error"}:
+            return (
+                f"Server audio transcription failed ({asr_status}) — please retry or type your command below."
             )
         if response_language in {"mr-IN", "mr-en"}:
             return "मला स्पष्ट ऐकू आले नाही — कृपया तुमची आज्ञा पुन्हा सांगा किंवा खाली टाइप करा."

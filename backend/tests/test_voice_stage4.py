@@ -589,7 +589,7 @@ def test_hf_asr_adapter_and_ogg_audio_validation(
         body = res.json()
         assert body["intent"] == "empty_transcript"
         assert body["resolved_context"]["asr_status"] == "asr_model_unconfigured"
-        assert "HF_TOKEN" in body["assistant_reply"]
+        assert "No server ASR model is active" in body["assistant_reply"]
 
         # Word-boundary device keyword matching: "fact" must NOT trigger "ac"
         r_fact = _chat(stage4_client, headers, "Tell me a fun fact about smart homes")
