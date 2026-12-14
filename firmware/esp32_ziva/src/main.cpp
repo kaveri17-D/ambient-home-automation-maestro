@@ -5,13 +5,20 @@
 
 #if defined(ESP32)
   #include <WiFi.h>
+  #include <WiFiClientSecure.h>
+  #include <esp_task_wdt.h>
 #elif defined(ESP8266)
   #include <ESP8266WiFi.h>
+  #include <WiFiClientSecure.h>
 #endif
 
 #include "ziva_config.h"
 
+#ifdef ZIVA_MQTT_TLS
+WiFiClientSecure wifiClient;
+#else
 WiFiClient wifiClient;
+#endif
 PubSubClient mqtt(wifiClient);
 
 static bool g_relay_on = false;
@@ -131,6 +138,10 @@ void setup() {
   pinMode(ZIVA_SENSOR_PIN, INPUT);
 
   connect_wifi();
+  #if defined(ESP32)
+  esp_task_wdt_init(15, true);
+  esp_task_wdt_add(NULL);
+  #endif
   ArduinoOTA.setHostname(ZIVA_DEVICE_ID);
   ArduinoOTA.begin();
 
@@ -147,6 +158,9 @@ void loop() {
   }
   mqtt.loop();
   ArduinoOTA.handle();
+  #if defined(ESP32)
+  esp_task_wdt_reset();
+  #endif
 
   unsigned long now = millis();
   if (now - g_last_heartbeat >= ZIVA_HEARTBEAT_INTERVAL_MS) {

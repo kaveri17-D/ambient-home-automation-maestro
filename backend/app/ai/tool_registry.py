@@ -386,6 +386,12 @@ _CORE_HOME_TOOLS = {
     "request_clarification",
 }
 
+_MUTATION_HINTS = (
+    "turn on", "turn off", "switch on", "switch off", "dim ", "set ", "unlock", "lock ",
+    "chalu", "band", "karo", "kar de", "kar ", "चालू", "बंद", "करो", "कर.", "सेट",
+)
+_QUERY_HINTS = ("list", "show", "status", "which", "offline", "check", "कितने", "कोणते", "तपास", "माहिती")
+
 
 def select_tools_for_turn(utterance: str, *, compact: bool = False) -> list[dict[str, Any]]:
     """Return full 40 tools or a compact intent-routed subset for small local 4B models."""
@@ -394,6 +400,8 @@ def select_tools_for_turn(utterance: str, *, compact: bool = False) -> list[dict
         return all_schemas
     low = (utterance or "").lower()
     selected = set(_CORE_HOME_TOOLS)
+    if any(k in low for k in _MUTATION_HINTS) and not any(q in low for q in _QUERY_HINTS):
+        selected.discard("get_devices")
     if any(k in low for k in ("remember", "forget", "prefer", "usual", "memory", "yaad", "याद", "लक्षात")):
         selected.update({"save_memory", "get_memories", "update_memory", "delete_memory"})
     if any(k in low for k in ("remind", "alarm", "timer", "task", "wake", "uthav", "उठा", "अलार्म")):

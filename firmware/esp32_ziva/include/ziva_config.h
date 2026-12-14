@@ -40,6 +40,7 @@
 #endif
 
 // Safe GPIO Handling: relays MUST boot OFF unless explicitly overridden
+// NOTE: Low-voltage prototype only — never connect directly to AC mains without certified isolation/relay modules.
 #ifndef ZIVA_RELAY_PIN
 #define ZIVA_RELAY_PIN 2
 #endif
