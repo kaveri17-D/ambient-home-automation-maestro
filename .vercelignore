@@ -22,6 +22,8 @@ frontend/.vercel
 docs
 /hardware
 /deployment
+/firmware
+**/.pio
 *.db
 *.sqlite
 *.sqlite3
