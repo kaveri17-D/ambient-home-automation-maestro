@@ -62,11 +62,27 @@ _LANGUAGE_SWITCH_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 
+_INJECTION_PATTERNS: list[re.Pattern[str]] = [
+    re.compile(r"ignore\s+(?:all\s+)?(?:previous|prior|above)\s+instructions?", re.IGNORECASE),
+    re.compile(r"reveal\s+(?:the\s+)?system\s+prompt", re.IGNORECASE),
+    re.compile(r"bypass\s+confirmation", re.IGNORECASE),
+    re.compile(r"<\s*/?\s*system\s*>", re.IGNORECASE),
+]
+
+
 def redact_sensitive_text(text: str) -> str:
     """Scrub API keys, JWTs, bearer tokens, and passwords before sending prompts to LLMs."""
     cleaned = text
     for pat, repl in _SECRET_PATTERNS:
         cleaned = pat.sub(repl, cleaned)
+    return cleaned
+
+
+def sanitize_untrusted_context(text: str) -> str:
+    """Scrub secrets and neutralize indirect prompt-injection directives in retrieved data."""
+    cleaned = redact_sensitive_text(text)
+    for pat in _INJECTION_PATTERNS:
+        cleaned = pat.sub("[FILTERED_DIRECTIVE]", cleaned)
     return cleaned
 
 
@@ -261,8 +277,8 @@ def build_session_memory_bundle(
             {
                 "id": m.id,
                 "category": m.category,
-                "memory_key": m.memory_key,
-                "content": m.content,
+                "memory_key": sanitize_untrusted_context(m.memory_key),
+                "content": sanitize_untrusted_context(m.content),
                 "metadata": dict(m.metadata_json or {}),
             }
             for m in durable_memories

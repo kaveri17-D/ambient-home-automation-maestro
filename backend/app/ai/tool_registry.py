@@ -371,3 +371,39 @@ def get_openai_tool_schemas() -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+_CORE_HOME_TOOLS = {
+    "control_device",
+    "set_brightness",
+    "set_temperature",
+    "set_fan_speed",
+    "control_room",
+    "control_device_category",
+    "activate_scene",
+    "get_devices",
+    "get_sensor_readings",
+    "request_clarification",
+}
+
+
+def select_tools_for_turn(utterance: str, *, compact: bool = False) -> list[dict[str, Any]]:
+    """Return full 40 tools or a compact intent-routed subset for small local 4B models."""
+    all_schemas = get_openai_tool_schemas()
+    if not compact:
+        return all_schemas
+    low = (utterance or "").lower()
+    selected = set(_CORE_HOME_TOOLS)
+    if any(k in low for k in ("remember", "forget", "prefer", "usual", "memory", "yaad", "याद", "लक्षात")):
+        selected.update({"save_memory", "get_memories", "update_memory", "delete_memory"})
+    if any(k in low for k in ("remind", "alarm", "timer", "task", "wake", "uthav", "उठा", "अलार्म")):
+        selected.update({"create_reminder", "list_reminders", "create_alarm", "create_timer", "create_task", "list_tasks"})
+    if any(k in low for k in ("calendar", "meeting", "schedule", "after ", "minutes", "मिनट", "नंबर", "pm", "am")):
+        selected.update({"create_calendar_event", "list_calendar_events", "schedule_device_action", "list_scheduled_actions"})
+    if any(k in low for k in ("weather", "mausam", "हवामान", "rain", "temperature outside")):
+        selected.add("get_weather")
+    if any(k in low for k in ("calculate", "convert", "translate", "time", "baje", "कितने बजे")):
+        selected.update({"get_current_time", "perform_calculation", "convert_units", "translate_text"})
+    if any(k in low for k in ("automation", "rule", "insight", "energy", "offline", "room")):
+        selected.update({"create_automation", "get_home_insights", "get_rooms"})
+    return [s for s in all_schemas if s["function"]["name"] in selected]

@@ -23,7 +23,7 @@ from app.ai.provider_factory import ProviderManager
 from app.ai.providers.deterministic import DeterministicProvider
 from app.ai.schemas import LLMMessage, ToolExecutionResult
 from app.ai.tool_executor import execute_tool_call
-from app.ai.tool_registry import get_openai_tool_schemas
+from app.ai.tool_registry import get_openai_tool_schemas, select_tools_for_turn
 from app.ai.usage_tracker import usage_tracker
 from app.core.config import get_settings
 from app.iot.mqtt_bridge import mqtt_bridge
@@ -141,6 +141,24 @@ def _build_system_prompt(
         "and returns `status='confirmation_required'` so Ziva displays Confirm/Cancel buttons. Do NOT ask yes/no in text without calling `control_device`.\n"
         f"\nLIVE AUTHENTICATED HOME CONTEXT:\n{json.dumps(context_payload, ensure_ascii=False, separators=(',', ':'))}"
     )
+
+
+def _enforce_execution_grounding(reply_text: str, results: list[ToolExecutionResult]) -> str:
+    """Guarantee that failed/unverified/confirmation-gated tool executions are never reported as completed."""
+    if not results:
+        return reply_text
+    mutating = {"control_device", "set_brightness", "set_temperature", "set_fan_speed", "control_room", "control_device_category", "schedule_device_action"}
+    failed = [r for r in results if r.name in mutating and r.status in {"error", "blocked", "timeout"}]
+    if failed:
+        details = "; ".join(f"{r.name}: {r.error or r.status}" for r in failed)
+        return (
+            f"Execution could not be verified ({details}). "
+            "No unverified device state change was confirmed."
+        )
+    conf_gated = [r for r in results if r.status == "confirmation_required"]
+    if conf_gated and any(w in reply_text.lower() for w in ("unlocked", "disarmed", "opened the garage")):
+        return "Explicit confirmation is required before executing this safety-critical action. Reply 'yes' to confirm."
+    return reply_text
 
 
 def _summarize_tool_results_fallback(results: list[ToolExecutionResult]) -> str:
@@ -509,7 +527,16 @@ class ConversationEngine:
                     llm_messages.append(LLMMessage(role="assistant", content=rt["assistant"]))
                 llm_messages.append(LLMMessage(role="user", content=redact_sensitive_text(raw_utterance)))
 
-                tool_schemas = get_openai_tool_schemas()
+                s_cfg = get_settings()
+                use_compact = (
+                    session.operating_mode == "local"
+                    or (s_cfg.AI_PRIMARY_PROVIDER == "ollama" and s_cfg.OLLAMA_ENABLED)
+                )
+                tool_schemas = (
+                    select_tools_for_turn(raw_utterance, compact=True)
+                    if use_compact
+                    else get_openai_tool_schemas()
+                )
                 parsed_results: list[ToolExecutionResult] = []
                 skipped_reasons: list[dict[str, str]] = []
 
@@ -592,6 +619,7 @@ class ConversationEngine:
                 if used_llm_pipeline:
                     if not reply_text:
                         reply_text = _summarize_tool_results_fallback(parsed_results)
+                    reply_text = _enforce_execution_grounding(reply_text, parsed_results)
                     final_intent = _infer_intent_from_tools(
                         all_tool_calls,
                         clarification_required=clarification_required,

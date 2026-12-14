@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import threading
 import time
 from collections import defaultdict
@@ -9,6 +11,9 @@ from datetime import UTC, datetime
 from typing import Any
 
 from app.ai.context_manager import redact_sensitive_text
+from app.core.logging import get_correlation_id
+
+_telemetry_log = logging.getLogger("ziva.ai.telemetry")
 
 
 def _today_utc() -> str:
@@ -36,6 +41,12 @@ class AIUsageTracker:
             self._latency_counts: dict[str, int] = defaultdict(int)
             self._last_provider: str | None = None
             self._last_model: str | None = None
+        try:
+            from app.ai.provider_factory import reset_provider_breakers
+
+            reset_provider_breakers()
+        except Exception:
+            pass
 
     def _rollover_if_needed(self) -> None:
         today = _today_utc()
@@ -96,6 +107,19 @@ class AIUsageTracker:
             self._latency_counts[provider] += 1
             self._last_provider = provider
             self._last_model = model
+        _telemetry_log.info(
+            json.dumps(
+                {
+                    "event": "ai_success",
+                    "correlation_id": get_correlation_id(),
+                    "provider": provider,
+                    "model": model,
+                    "latency_ms": latency_ms,
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                }
+            )
+        )
 
     def mark_error(
         self,

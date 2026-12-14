@@ -87,10 +87,13 @@ class Settings(BaseSettings):
     AI_PRIMARY_PROVIDER: Literal["gemini", "openrouter", "ollama", "deterministic"] = "gemini"
     AI_FALLBACK_PROVIDER: Literal["gemini", "openrouter", "ollama", "deterministic"] = "openrouter"
     AI_LOCAL_PROVIDER: Literal["ollama", "deterministic"] = "ollama"
+    AI_LOCAL_ONLY: bool = False
     AI_CLOUD_FALLBACK_ENABLED: bool = False
+    AI_ALLOW_CLOUD_FALLBACK: bool = False
     AI_ALLOW_PAID_MODELS: bool = False
     AI_DAILY_REQUEST_LIMIT: int = Field(default=40, ge=1, le=10000)
     AI_REQUEST_TIMEOUT_SECONDS: float = Field(default=25.0, ge=2.0, le=120.0)
+    AI_MAX_RETRIES: int = Field(default=1, ge=0, le=3)
 
     # Optional Vector Memory (ChromaDB)
     ENABLE_CHROMADB: bool = False

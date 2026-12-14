@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from typing import Any
 
 from app.ai.base import (
@@ -23,6 +25,45 @@ from app.ai.usage_tracker import usage_tracker
 from app.core.config import Settings, get_settings
 
 logger = logging.getLogger("ziva.ai.factory")
+
+
+class _ProviderCircuitBreaker:
+    def __init__(self, failure_threshold: int = 3, recovery_seconds: float = 30.0) -> None:
+        self.failure_threshold = failure_threshold
+        self.recovery_seconds = recovery_seconds
+        self.failures = 0
+        self.opened_at: float | None = None
+
+    def allow(self) -> bool:
+        if self.opened_at is None:
+            return True
+        if (time.monotonic() - self.opened_at) >= self.recovery_seconds:
+            return True
+        return False
+
+    def record_success(self) -> None:
+        self.failures = 0
+        self.opened_at = None
+
+    def record_failure(self) -> None:
+        self.failures += 1
+        if self.failures >= self.failure_threshold:
+            self.opened_at = time.monotonic()
+
+
+_PROVIDER_BREAKERS: dict[str, _ProviderCircuitBreaker] = {}
+
+
+def get_provider_breaker(name: str) -> _ProviderCircuitBreaker:
+    breaker = _PROVIDER_BREAKERS.get(name)
+    if breaker is None:
+        breaker = _ProviderCircuitBreaker()
+        _PROVIDER_BREAKERS[name] = breaker
+    return breaker
+
+
+def reset_provider_breakers() -> None:
+    _PROVIDER_BREAKERS.clear()
 
 
 class ProviderManager:
@@ -68,15 +109,16 @@ class ProviderManager:
         if s.VOICE_LLM_PROVIDER == "fallback":
             return ["deterministic"]
 
-        if operating_mode == "local":
+        if s.AI_LOCAL_ONLY or operating_mode == "local":
             candidates = [s.AI_LOCAL_PROVIDER, "deterministic"]
         elif operating_mode == "cloud":
             candidates = ["gemini", "openrouter", "deterministic"]
         else:
             # Hybrid mode
+            cloud_allowed = s.AI_CLOUD_FALLBACK_ENABLED or s.AI_ALLOW_CLOUD_FALLBACK
             if s.AI_PRIMARY_PROVIDER == "ollama":
                 candidates = ["ollama"]
-                if s.AI_CLOUD_FALLBACK_ENABLED:
+                if cloud_allowed:
                     candidates.extend(["gemini", "openrouter"])
                 candidates.append("deterministic")
             else:
@@ -86,7 +128,12 @@ class ProviderManager:
                     s.AI_LOCAL_PROVIDER,
                     "deterministic",
                 ]
-            if s.VOICE_LLM_PROVIDER == "gemini" and operating_mode != "local" and "gemini" in candidates:
+            if (
+                s.VOICE_LLM_PROVIDER == "gemini"
+                and not s.AI_LOCAL_ONLY
+                and operating_mode != "local"
+                and "gemini" in candidates
+            ):
                 candidates = ["gemini", *[c for c in candidates if c != "gemini"]]
 
         ordered: list[str] = []
@@ -123,6 +170,11 @@ class ProviderManager:
         errors: list[dict[str, str]] = []
 
         for prov in candidates:
+            breaker = get_provider_breaker(prov.provider_name)
+            if not breaker.allow():
+                errors.append({"provider": prov.provider_name, "reason": "circuit_open"})
+                continue
+
             allowed, limit_reason = usage_tracker.can_use_provider(
                 prov.provider_name,
                 user_id=user_id,
@@ -132,47 +184,58 @@ class ProviderManager:
                 errors.append({"provider": prov.provider_name, "reason": limit_reason or "budget_limit"})
                 continue
 
-            try:
-                req_timeout = (
-                    s.OLLAMA_TIMEOUT_SECONDS
-                    if prov.provider_name == "ollama"
-                    else s.AI_REQUEST_TIMEOUT_SECONDS
-                )
-                result = await prov.generate_with_tools(
-                    messages=messages,
-                    tools=tools,
-                    timeout_seconds=req_timeout,
-                    temperature=temperature,
-                )
-                usage_tracker.mark_success(
-                    provider=prov.provider_name,
-                    model=prov.model_name,
-                    user_id=user_id,
-                    latency_ms=result.latency_ms,
-                    prompt_tokens=result.prompt_tokens,
-                    completion_tokens=result.completion_tokens,
-                )
-                return result, errors
-            except QuotaExhaustedError as exc:
-                logger.warning("Provider %s quota exhausted: %s", prov.provider_name, exc)
-                usage_tracker.mark_error(
-                    provider=prov.provider_name,
-                    reason=str(exc),
-                    quota_exhausted=True,
-                )
-                errors.append({"provider": prov.provider_name, "reason": str(exc)})
-            except PaidModelBlockedError as exc:
-                logger.warning("Paid model blocked on %s: %s", prov.provider_name, exc)
-                usage_tracker.mark_error(provider=prov.provider_name, reason=str(exc))
-                errors.append({"provider": prov.provider_name, "reason": str(exc)})
-            except (ProviderUnavailableError, ProviderError) as exc:
-                logger.warning("Provider %s failed, trying next fallback: %s", prov.provider_name, exc)
-                usage_tracker.mark_error(provider=prov.provider_name, reason=str(exc))
-                errors.append({"provider": prov.provider_name, "reason": str(exc)})
-            except Exception as exc:  # pragma: no cover - defensive guard
-                logger.warning("Unexpected provider error on %s: %s", prov.provider_name, type(exc).__name__)
-                usage_tracker.mark_error(provider=prov.provider_name, reason=type(exc).__name__)
-                errors.append({"provider": prov.provider_name, "reason": type(exc).__name__})
+            req_timeout = (
+                s.OLLAMA_TIMEOUT_SECONDS
+                if prov.provider_name == "ollama"
+                else s.AI_REQUEST_TIMEOUT_SECONDS
+            )
+            max_attempts = max(1, s.AI_MAX_RETRIES + 1)
+            for attempt in range(max_attempts):
+                try:
+                    result = await prov.generate_with_tools(
+                        messages=messages,
+                        tools=tools,
+                        timeout_seconds=req_timeout,
+                        temperature=temperature,
+                    )
+                    breaker.record_success()
+                    usage_tracker.mark_success(
+                        provider=prov.provider_name,
+                        model=prov.model_name,
+                        user_id=user_id,
+                        latency_ms=result.latency_ms,
+                        prompt_tokens=result.prompt_tokens,
+                        completion_tokens=result.completion_tokens,
+                    )
+                    return result, errors
+                except QuotaExhaustedError as exc:
+                    logger.warning("Provider %s quota exhausted: %s", prov.provider_name, exc)
+                    usage_tracker.mark_error(
+                        provider=prov.provider_name,
+                        reason=str(exc),
+                        quota_exhausted=True,
+                    )
+                    errors.append({"provider": prov.provider_name, "reason": str(exc)})
+                    break
+                except PaidModelBlockedError as exc:
+                    logger.warning("Paid model blocked on %s: %s", prov.provider_name, exc)
+                    usage_tracker.mark_error(provider=prov.provider_name, reason=str(exc))
+                    errors.append({"provider": prov.provider_name, "reason": str(exc)})
+                    break
+                except (ProviderUnavailableError, ProviderError) as exc:
+                    breaker.record_failure()
+                    if attempt + 1 < max_attempts:
+                        await asyncio.sleep(0.2 * (2**attempt))
+                        continue
+                    logger.warning("Provider %s failed, trying next fallback: %s", prov.provider_name, exc)
+                    usage_tracker.mark_error(provider=prov.provider_name, reason=str(exc))
+                    errors.append({"provider": prov.provider_name, "reason": str(exc)})
+                except Exception as exc:  # pragma: no cover - defensive guard
+                    breaker.record_failure()
+                    logger.warning("Unexpected provider error on %s: %s", prov.provider_name, type(exc).__name__)
+                    usage_tracker.mark_error(provider=prov.provider_name, reason=type(exc).__name__)
+                    errors.append({"provider": prov.provider_name, "reason": type(exc).__name__})
+                    break
 
         return None, errors
 
