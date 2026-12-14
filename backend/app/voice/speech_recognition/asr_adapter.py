@@ -173,7 +173,7 @@ _WHISPER_CACHE: dict[str, Any] = {}
 
 
 class FasterWhisperLocalASRAdapter(BaseASRAdapter):
-    """Offline workstation ASR adapter using CPU faster-whisper-small (lazy-imported)."""
+    """Offline workstation ASR adapter using CPU faster-whisper (lazy-imported)."""
 
     _LANG_MAP = {
         "hi-IN": "hi",
@@ -181,10 +181,12 @@ class FasterWhisperLocalASRAdapter(BaseASRAdapter):
         "mr-IN": "mr",
         "mr-en": "mr",
         "en-IN": "en",
+        "en-US": "en",
+        "en-GB": "en",
     }
 
-    def __init__(self, model_size: str = "small") -> None:
-        self.model_size = model_size
+    def __init__(self, model_size: str | None = None) -> None:
+        self.model_size = (model_size or get_settings().VOICE_WHISPER_MODEL or "small").strip()
 
     def _transcribe_sync(self, frame: AudioFrame, language_hint: str | None) -> ASRResult:
         try:
@@ -216,8 +218,27 @@ class FasterWhisperLocalASRAdapter(BaseASRAdapter):
             audio_input = io.BytesIO(frame.raw_bytes)
 
         hint_code = self._LANG_MAP.get(language_hint or "", None)
-        segs, info = model.transcribe(audio_input, language=hint_code, beam_size=1)
-        transcript = " ".join(s.text.strip() for s in segs).strip()
+        # faster-whisper-small enters a 47s repetition loop on `language="mr"`;
+        # decoding Marathi via Whisper's Devanagari `hi` head finishes in ~2.4s.
+        whisper_lang = "hi" if (self.model_size == "small" and hint_code == "mr") else hint_code
+        try:
+            segs, info = model.transcribe(
+                audio_input,
+                language=whisper_lang,
+                beam_size=1,
+                vad_filter=True,
+                condition_on_previous_text=False,
+            )
+            transcript = " ".join(s.text.strip() for s in segs).strip()
+        except Exception as exc:
+            logger.warning("faster-whisper decode failed (%s); returning empty transcript.", exc)
+            return ASRResult(
+                text="",
+                provider="faster_whisper_local",
+                status="audio_decode_error",
+                confidence=0.0,
+                language_hint=language_hint,
+            )
         return ASRResult(
             text=transcript,
             provider="faster_whisper_local",
@@ -244,7 +265,7 @@ class FasterWhisperLocalASRAdapter(BaseASRAdapter):
 def get_asr_adapter() -> BaseASRAdapter:
     settings = get_settings()
     if settings.VOICE_ASR_PROVIDER == "faster_whisper_local" and not settings.is_vercel:
-        return FasterWhisperLocalASRAdapter(model_size="small")
+        return FasterWhisperLocalASRAdapter(model_size=settings.VOICE_WHISPER_MODEL)
     if settings.HF_TOKEN.strip() and settings.VOICE_ASR_PROVIDER in {"huggingface_router", "fallback"}:
         endpoint = (
             settings.VOICE_ASR_ENDPOINT.strip()

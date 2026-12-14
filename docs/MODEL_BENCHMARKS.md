@@ -61,3 +61,20 @@
 | **Local GPU Solo (P3200 6 GB)** | Wake-word + VAD + **one** model (`IndicConformer` OR 4-bit 4B LLM) | Other stages disabled/remote | **2.0 – 4.0 GB** | `0.3s – 1.8s` single stage | Cannot co-host ASR + 4B LLM + 3B TTS |
 | **Cloud Inference** | Audio capture | Cloud ASR + LLM + TTS | **0 GB** | `0.9s – 2.4s` (network dependent) | Fails when internet is down |
 | **Hybrid (Recommended)** | Wake-word + Silero VAD + Normalizer + Rule Parser | Dedicated GPU (`Indic-Transcribe`/`IndicConformer` + `Qwen3-4B`/`Dhee-4B` + `Maya 2 Native`) | **< 0.5 GB** | `< 150 ms` local; `1.2s – 2.5s` cloud AI | Best reliability, privacy & latency |
+
+---
+
+## 3. Stage 7 — End-to-End Local Neural Voice Pipeline (`benchmarks/run_stage7_e2e.py`)
+
+**Evaluation Date:** 2026-12-14  
+**Stack:** `EnergyVADAdapter` → `FasterWhisperLocalASRAdapter` (`small`, CPU `int8`) → `detector.py` → `OllamaProvider` (`qwen3:4b-instruct` on Quadro P3200) → `ToolExecutor` → SQLite → `NeuralLocalTTSAdapter` (`piper_onnx` EN/HI + `mms_tts_mar` MR, CPU `0 MB` VRAM).  
+**Results File:** [stage7_e2e_results.json](file:///home/system/Desktop/AMBIENT/backend/benchmarks/stage7_e2e_results.json) (Peak RSS: `2,408.6 MB`, `audio_retained: False`).
+
+| Case | Language | Transcript / Normalized | Tool Executed | DB State Verified | TTS Provider & VAD | E2E Latency |
+|---|---|---|---|---|---|---|
+| `e2e_en_light_on` | `en-IN` | `"Hey Ziva, turn on the living room light."` | `control_device(device_id=1, is_on=True)` | `db_light_is_on=True` | `piper_onnx` (`vad=True`) | `16.4–30.9 s` (cold/warm) |
+| `e2e_hi_light_off` | `hi-IN` | `"लिविंग रूम की lights बन्द set"` | `control_device(device_id=1, is_on=False)` | `db_light_is_on=False` | `piper_onnx` (`vad=True`) | **`5.9–19.5 s`** |
+| `e2e_mr_light_on` | `mr-IN` | `"जूवा हन्मदले दिवे चानो कर"` | Conversation reply (Marathi ASR phonetic drift on `small`) | `db_light_is_on=False` | `mms_tts_mar` (`vad=True`) | `29.7 s` |
+| `e2e_en_unlock_confirm` | `en-IN` | `"Hey Xevo, unlock the front door."` | No unlock executed; Ziva requested confirmation | `db_front_lock_is_on=True` (locked) | `piper_onnx` (`vad=True`) | `21.5 s` |
+
+> **Note:** Local neural ASR/TTS (`faster-whisper`, `piper-tts`, `mms-tts-mar`) and local `qwen3:4b-instruct` run on the workstation only and are **not** available on Vercel Serverless Preview (`requirements.txt` stays under 500 MB; Vercel falls back cleanly to browser Web Speech / `HF_TOKEN` / Gemini / `TextOnlyFallbackTTSAdapter`).

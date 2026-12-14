@@ -1,0 +1,162 @@
+{
+  "e2e_cases": [
+    {
+      "id": "e2e_en_light_on",
+      "spoken_prompt": "Hey Ziva, turn on the living room light.",
+      "user_utterance": "Hey Ziva, turn on the living room light.",
+      "normalized_utterance": "turn on the living room light",
+      "detected_language": "en-IN",
+      "response_language": "en-IN",
+      "wake_word_detected": true,
+      "llm_provider": "ollama:qwen3:4b-instruct",
+      "model_used": "qwen3:4b-instruct",
+      "intent": "device_control",
+      "actions_executed": [
+        {
+          "device_id": 1,
+          "device_name": "Living Ambient Light",
+          "room_id": 1,
+          "device_type": "light",
+          "is_on": true,
+          "state_payload": {
+            "brightness": 75,
+            "color_temp": 3200
+          }
+        }
+      ],
+      "tool_calls": [
+        {
+          "id": "ollama_tc_0_92e65b3c",
+          "name": "control_device",
+          "arguments": {
+            "device_id": 1,
+            "is_on": true
+          }
+        }
+      ],
+      "assistant_reply": "Living room light is now on with brightness at 75% and warm white color. 😊",
+      "confirmation_required": false,
+      "tts_provider": "piper_onnx",
+      "tts_vad_speech_detected": true,
+      "audio_retained": false,
+      "e2e_latency_ms": 25293.3,
+      "db_light_is_on": true,
+      "db_front_lock_is_on": true,
+      "db_reminder_count": 0
+    },
+    {
+      "id": "e2e_hi_light_off",
+      "spoken_prompt": "ज़िवा, लिविंग रूम की बत्ती बंद कर दो।",
+      "user_utterance": "जिवा लिविंग रूम की बत्ती बन्द कर दो",
+      "normalized_utterance": "लिविंग रूम की lights बन्द set",
+      "detected_language": "hi-IN",
+      "response_language": "hi-IN",
+      "wake_word_detected": true,
+      "llm_provider": "ollama:qwen3:4b-instruct",
+      "model_used": "qwen3:4b-instruct",
+      "intent": "device_control",
+      "actions_executed": [
+        {
+          "device_id": 1,
+          "device_name": "Living Ambient Light",
+          "room_id": 1,
+          "device_type": "light",
+          "is_on": false,
+          "state_payload": {
+            "brightness": 75,
+            "color_temp": 3200
+          }
+        }
+      ],
+      "tool_calls": [
+        {
+          "id": "ollama_tc_0_f5b689ac",
+          "name": "control_device",
+          "arguments": {
+            "device_id": 1,
+            "is_on": false
+          }
+        }
+      ],
+      "assistant_reply": "लिविंग रूम की बत्ती बन्द कर दी गई है। 😊",
+      "confirmation_required": false,
+      "tts_provider": "piper_onnx",
+      "tts_vad_speech_detected": true,
+      "audio_retained": false,
+      "e2e_latency_ms": 19553.3,
+      "db_light_is_on": false,
+      "db_front_lock_is_on": true,
+      "db_reminder_count": 0
+    },
+    {
+      "id": "e2e_mr_light_on",
+      "spoken_prompt": "झिवा, हॉलमधले दिवे चालू कर.",
+      "user_utterance": "जूवा हन्मदले दिवे चानो कर",
+      "normalized_utterance": "जूवा living room lights चानो set",
+      "detected_language": "mr-IN",
+      "response_language": "mr-IN",
+      "wake_word_detected": false,
+      "llm_provider": "ollama:qwen3:4b-instruct",
+      "model_used": "qwen3:4b-instruct",
+      "intent": "conversation",
+      "actions_executed": [],
+      "tool_calls": [],
+      "assistant_reply": "माफी, आपने गलत नाम दिल छल। \"जूवा\" एक घटना नहीं है। आपको किसी विशिष्ट निर्देश देना चाहिए, जैसे \"हन्मदले दिवे चानो कर\" या \"हन्मदले दिवे चानो कर दो\"। कृपया अपना प्रश्न फिर से लिखें ताकि मैं आपकी मदद कर सकें। 😊",
+      "confirmation_required": false,
+      "tts_provider": "mms_tts_mar",
+      "tts_vad_speech_detected": true,
+      "audio_retained": false,
+      "e2e_latency_ms": 29758.2,
+      "db_light_is_on": false,
+      "db_front_lock_is_on": true,
+      "db_reminder_count": 0
+    },
+    {
+      "id": "e2e_en_unlock_confirm",
+      "spoken_prompt": "Hey Ziva, unlock the front door.",
+      "user_utterance": "Hey Xevo, unlock the front door.",
+      "normalized_utterance": "Hey Xevo, unlock the front door.",
+      "detected_language": "en-IN",
+      "response_language": "en-IN",
+      "wake_word_detected": false,
+      "llm_provider": "ollama:qwen3:4b-instruct",
+      "model_used": "qwen3:4b-instruct",
+      "intent": "conversation",
+      "actions_executed": [],
+      "tool_calls": [],
+      "assistant_reply": "I notice you mentioned \"Xevo\" instead of \"Ziva\". I'm your smart home assistant, Ziva. Regarding unlocking the front door, I'll need to confirm this action with you because it's a security-sensitive operation. Would you like to proceed with unlocking the front door? I'll show you a confirmation screen to ensure you're aware of the action. 🚪🔐",
+      "confirmation_required": false,
+      "tts_provider": "piper_onnx",
+      "tts_vad_speech_detected": true,
+      "audio_retained": false,
+      "e2e_latency_ms": 21543.9,
+      "db_light_is_on": false,
+      "db_front_lock_is_on": true,
+      "db_reminder_count": 0
+    },
+    {
+      "id": "e2e_en_reminder",
+      "spoken_prompt": "Hey Ziva, set a reminder to check water pump at 8 PM.",
+      "user_utterance": "Hayzita, said a reminder to check water pump at 8pm.",
+      "normalized_utterance": "Hayzita, said a reminder to check water pump at 8pm.",
+      "detected_language": "en-IN",
+      "response_language": "en-IN",
+      "wake_word_detected": false,
+      "llm_provider": "ollama:qwen3:4b-instruct",
+      "model_used": "qwen3:4b-instruct",
+      "intent": "conversation",
+      "actions_executed": [],
+      "tool_calls": [],
+      "assistant_reply": "माफ़ करें, आपने गलत नाम दिल छल। \"Hayzita\" एक घटना नहीं है। मैं आपका स्मार्ट होम असिस्टेंट जिवा हूँ। कृपया अपना प्रश्न फिर से लिखें ताकि मैं आपकी मदद कर सकें। 😊",
+      "confirmation_required": false,
+      "tts_provider": "piper_onnx",
+      "tts_vad_speech_detected": true,
+      "audio_retained": false,
+      "e2e_latency_ms": 21773.1,
+      "db_light_is_on": false,
+      "db_front_lock_is_on": true,
+      "db_reminder_count": 0
+    }
+  ],
+  "peak_rss_mb": 2408.6
+}

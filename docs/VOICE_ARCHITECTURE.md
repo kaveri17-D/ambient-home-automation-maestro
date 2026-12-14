@@ -1,8 +1,7 @@
 # Ziva (built on Ambient) — Voice Architecture (`VOICE_ARCHITECTURE.md`)
 
-**Status:** Stage 0 Planning Deliverable (No implementation started)  
-**Baseline Commit:** `b80aa91` (`main` / `origin/main`)  
-**Scope:** Extend the committed Ambient Home Automation Maestro system into a multilingual, voice-first Indian smart home assistant while preserving all existing REST APIs, WebSocket isolation, LangGraph agents, MQTT bridge, simulator, database schema, and frontend pages.
+**Status:** Stage 7 Implemented (Local Neural TTS + Configurable Whisper ASR + Qwen3/Gemini Hybrid Brain)  
+**Scope:** Extend Ambient Home Automation Maestro into a multilingual, voice-first Indian smart home assistant while preserving all existing REST APIs, WebSocket isolation, LangGraph agents, MQTT bridge, simulator, database schema, and frontend pages.
 
 ---
 

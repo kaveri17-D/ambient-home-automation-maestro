@@ -1,40 +1,31 @@
-# Ziva Stage 2.1 — TTS Evaluation (`TTS_EVALUATION.md`)
+# Ziva Stage 7 — Neural TTS Evaluation (`TTS_EVALUATION.md`)
 
-**Evaluation Status:**
-- **Live Offline Baseline Measured:** `/usr/bin/espeak-ng` (`hi`, `mr`, `en-gb`) synthesized real Hindi, Marathi, and English WAVs, verified via Energy VAD and round-trip `faster-whisper-small` intelligibility.
-- **Neural Indic TTS Blocked Pending GPU / Credentials:** `bodhan-ai/indic-speak`, `maya-research/maya2-native`, and `ai4bharat/IndicF5` (gated on HF) require dedicated GPU hosting (~6.5–8 GB VRAM for 3B BF16 models) and/or `HF_TOKEN`.
-
----
-
-## 1. Measured Offline TTS Baseline (`espeak-ng`, GPLv3)
-
-*(Measured via `python -m benchmarks.run_stage2_1_live` on CPU; `0 GB` VRAM, `$0` API cost.)*
-
-| ID | Language & Voice | Text | Synth Latency | WAV Duration & Size | Energy VAD Speech | Round-Trip Whisper Transcript | Round-Trip CER |
-|---|---|---|---|---|---|---|---|
-| `tts_hi` | `hi` | `"पंखा बंद कर दिया है।"` | **19.3 ms** | `1.649 s` (`72.7 KB`) | `True` | `"पंका बंद कर दियाख"` | `0.2000` |
-| `tts_mr` | `mr` | `"हॉलमधले दिवे बंद केले."` | **14.6 ms** | `1.806 s` (`79.7 KB`) | `True` | `"extrapolate the view on scale"` | `1.3889` |
-| `tts_en` | `en-gb` | `"All living room lights are now off."` | **21.0 ms** | `1.927 s` (`85.0 KB`) | `True` | `"All living room lights are off."` | `0.1071` |
-
-### Empirical Limitations Observed
-- **Prosody & Naturalness:** `espeak-ng` generates intelligible English (`0.1071` CER) and passable Hindi (`0.20` CER) in `< 21 ms`, but Marathi pronunciation was poorly intelligible (`1.39` round-trip CER) and the voice sounds robotic.
-- **Licensing Note:** `espeak-ng` is **GPLv3** (invoked via subprocess CLI rather than linked into proprietary binaries) — suitable only as an optional local offline emergency fallback or chime indicator, **not** as Ziva's Alexa-grade primary voice.
+**Evaluation Date:** 2026-12-14  
+**Constraint:** All local TTS inference runs on **CPU (`0 MB` VRAM)** so the 6 GB NVIDIA Quadro P3200 remains dedicated to `qwen3:4b-instruct` via Ollama.
 
 ---
 
-## 2. Neural Indic TTS Candidate Comparison (VRAM, Streaming & Licensing)
+## 1. Measured Local TTS Comparison (English, Hindi, Marathi)
 
-| Model | Params | License / Gating | Streaming Support | Coverage | Est. VRAM | Status |
-|---|---|---|---|---|---|---|
-| **`maya-research/maya2-native`** | ~3B (BF16) | **Apache 2.0** | **Yes (real-time streaming TTS)** | 11+ Indian langs + English (incl. `hi`, `mr`) | ~6.5–8 GB (BF16) | **Blocked (GPU host / `HF_TOKEN`)** |
-| **`bodhan-ai/indic-speak`** | ~3B | **Indic Open Model License v1.0** (free commercial self-hosting with attribution; third-party API resale restricted) | Non-streaming default | **22 Indian langs + English** + code-mixed speech | ~6.5–8 GB (BF16) | **Blocked (GPU host / `HF_TOKEN`)** |
-| **`ai4bharat/IndicF5`** | ~0.4B | **Gated on Hugging Face** (requires terms acceptance) | Non-streaming | 11 Indian langs (`hi`, `mr`, etc.) | ~1.2–1.8 GB (FP16) | **Blocked (HF gated access + `HF_TOKEN`)** |
+| Engine / Voice | License | Language | Load Time | Synth Latency | Duration | RTF | Energy VAD | Process RSS | VRAM |
+|---|---|---|---|---|---|---|---|---|---|
+| **`piper-onnx` (`en_US-lessac-medium`)** | MIT | `en-IN` | `355.5 ms` | **`79.8 ms`** | `1.451 s` | `0.055` | `True` | `905.8 MB` | `0 MB` |
+| **`piper-onnx` (`hi_IN-rohan-medium`)** | MIT | `hi-IN` | `338.1 ms` | **`143.7 ms`** | `2.868 s` | `0.050` | `True` | `987.5 MB` | `0 MB` |
+| **`facebook/mms-tts-mar`** | CC-BY-NC 4.0 | `mr-IN` | `809.0 ms` | **`600.5 ms`** | `2.128 s` | `0.282` | `True` | `1,227.0 MB` | `0 MB` |
+| **`espeak-ng` (baseline)** | GPLv3 | `en-gb` | `0 ms` | `11.3 ms` | `1.654 s` | `0.007` | `True` | minimal | `0 MB` |
+| **`espeak-ng` (baseline)** | GPLv3 | `hi` | `0 ms` | `11.3 ms` | `2.256 s` | `0.005` | `True` | minimal | `0 MB` |
+| **`espeak-ng` (baseline)** | GPLv3 | `mr` | `0 ms` | `9.7 ms` | `1.664 s` | `0.006` | `True` | minimal | `0 MB` |
+
+### Other Candidates Evaluated
+- **`ai4bharat/IndicF5` & `ai4bharat/indic-parler-tts` (used by VEXYL-TTS):** Both are `gated=auto` on Hugging Face (blocked without `HF_TOKEN` + terms acceptance), and `indic-parler-tts` / 3B Indic TTS models exceed safe co-hosting VRAM alongside `qwen3:4b-instruct` on 6 GB Quadro P3200. Supported via `HTTPTTSAdapter` (`VOICE_TTS_ENDPOINT`).
+- **`Kokoro-82M` (`kokoro-onnx`):** Does not support Marathi; skipped downloading `300+ MB` model artifacts in favor of **Piper ONNX** (already cached, MIT, `80–144 ms` EN/HI) + **`facebook/mms-tts-mar`** (already cached, `600 ms` Marathi).
 
 ---
 
-## 3. Reproducible Neural TTS Test Procedure
+## 2. Selected Implementation (`NeuralLocalTTSAdapter`)
 
-Once `HF_TOKEN` and a dedicated GPU node (or cloud inference endpoint) are provisioned:
-1. Accept gated model terms if benchmarking `ai4bharat/IndicF5`.
-2. Run identical Hindi (`"पंखा बंद कर दिया है।"`), Marathi (`"हॉलमधले दिवे बंद केले."`), English (`"All living room lights are now off."`), and Hinglish (`"Sure! AC temperature 24 degrees kar diya."`) prompts through `maya-research/maya2-native` and `bodhan-ai/indic-speak`.
-3. Measure time-to-first-audio-chunk (`ms`), total generation time (`ms`), barge-in abort latency, and human listening MOS for code-mixed pronunciation.
+Implemented in [tts_adapter.py](file:///home/system/Desktop/AMBIENT/backend/app/voice/text_to_speech/tts_adapter.py):
+- **English (`en-IN`, `en-US`, `en-GB`):** `piper-tts` (`en_US-lessac-medium`, reports `provider="piper_onnx"`).
+- **Hindi (`hi-IN`, `hi-en`):** `piper-tts` (`hi_IN-rohan-medium`, reports `provider="piper_onnx"`).
+- **Marathi (`mr-IN`, `mr-en`):** `facebook/mms-tts-mar` (reports `provider="mms_tts_mar"`).
+- **Honest Fallback:** If cached neural models or heavy local packages are unavailable (including on Vercel Serverless `VERCEL=1`), falls back to `EspeakLocalTTSAdapter` (`provider="espeak-ng"`) or `TextOnlyFallbackTTSAdapter` (`provider="none"`) without claiming neural output.

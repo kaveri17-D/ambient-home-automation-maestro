@@ -121,13 +121,15 @@ class Settings(BaseSettings):
         "fallback", "faster_whisper_local", "indic_conformer_http", "whisper_http", "huggingface_router"
     ] = "fallback"
     VOICE_ASR_MODEL: str = "openai/whisper-large-v3-turbo"
+    VOICE_WHISPER_MODEL: str = "small"
     VOICE_ASR_ENDPOINT: str = ""
     VOICE_ASR_TIMEOUT_SECONDS: float = 12.0
     VOICE_LLM_PROVIDER: Literal["auto", "gemini", "huggingface_http", "endpoint", "fallback"] = "auto"
     VOICE_LLM_ENDPOINT: str = ""
     VOICE_LLM_MODEL: str = "Qwen/Qwen2.5-7B-Instruct"
-    VOICE_TTS_PROVIDER: Literal["auto", "http", "espeak", "none"] = "auto"
+    VOICE_TTS_PROVIDER: Literal["auto", "neural_local", "http", "espeak", "none"] = "auto"
     VOICE_TTS_ENDPOINT: str = ""
+    VOICE_TTS_MODEL_CACHE_DIR: str = ""
     HF_TOKEN: str = ""
     VOICE_VAD_PROVIDER: Literal["energy", "silero"] = "energy"
     VOICE_VAD_ENERGY_THRESHOLD: float = 0.015

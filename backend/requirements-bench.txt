@@ -8,3 +8,6 @@ ruff>=0.7.0,<1.0.0
 faster-whisper>=1.1.0,<2.0.0
 onnxruntime>=1.19.0,<2.0.0
 torch>=2.4.0,<3.0.0
+piper-tts>=1.4.0,<2.0.0
+soundfile>=0.13.0,<1.0.0
+transformers>=4.48.0

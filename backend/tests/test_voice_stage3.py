@@ -139,7 +139,7 @@ def test_speak_endpoint_and_remote_llm_fallback(stage3_client: TestClient) -> No
         headers=headers,
     )
     assert spk.status_code == 200
-    assert spk.json()["provider"] in {"espeak-ng", "none"}
+    assert spk.json()["provider"] in {"piper_onnx", "mms_tts_mar", "espeak-ng", "none"}
 
     # Verify remote LLM adapters degrade cleanly to deterministic_fallback on bad endpoint/key
     remote_adapter = RemoteEndpointVoiceLLMAdapter(

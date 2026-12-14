@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 WAKE_PATTERNS = [
-    r"^(?:hello|hey|hi|ok|okay|arre|arey|oye|ae|a)?\s*(?:ziva|zeva|jiva|jeeva)(?=$|[\s,:\-।?!.])[\s,:\-।?!.]*",
+    r"^(?:(?:hello|hey|hi|ok|okay|arre|arey|oye|ae|a)\s*)?(?:ziva|zeva|zeeva|jiva|jeeva|hazieva|haziva|aziva)(?=$|[\s,:\-।?!.])[\s,:\-।?!.]*",
     r"^(?:नमस्ते|हाय|हेलो|अरे|ए|हे)?\s*(?:ज़ीवा|झिवा|जीवा|जिवा|ज़िवा)(?=$|[\s,:\-।?!.])[\s,:\-।?!.]*",
 ]
 
@@ -192,7 +192,7 @@ NORMALIZATION_MAP: list[tuple[str, str]] = [
     (rf"{_BOUND_L}(?:pankha|पंखा|पंख्याचा){_BOUND_R}", "fan"),
     (rf"{_BOUND_L}(?:batti|dive|दिवे|दिवा|बत्ती|बत्तियां|बत्तियाँ|लाइट){_BOUND_R}", "lights"),
     (rf"{_BOUND_L}(?:एसी){_BOUND_R}", "ac"),
-    (rf"{_BOUND_L}(?:हॉलमधले|हॉल){_BOUND_R}", "living room"),
+    (rf"{_BOUND_L}(?:हॉलमधले|हॉल|हन्मदले|हलुमद\s+ले){_BOUND_R}", "living room"),
     (rf"{_BOUND_L}(?:बेडरूमचा|बेडरूम){_BOUND_R}", "bedroom"),
     (rf"{_BOUND_L}(?:किचन){_BOUND_R}", "kitchen"),
     (rf"{_BOUND_L}(?:ऑफिस){_BOUND_R}", "office"),
@@ -208,7 +208,7 @@ NORMALIZATION_MAP: list[tuple[str, str]] = [
     (rf"{_BOUND_L}(?:तेज़|वेगवान){_BOUND_R}", "high"),
     (rf"{_BOUND_L}(?:मध्यम){_BOUND_R}", "medium"),
     (rf"{_BOUND_L}(?:धीमा|हळू){_BOUND_R}", "low"),
-    (rf"{_BOUND_L}(?:chalu\s+kar(?:o|do|de)?|on\s+kar(?:\s+(?:do|de))?|चालू\s+कर(?:\s+(?:दो|दे))?|चालू\s+करा|लाव){_BOUND_R}", "turn on"),
+    (rf"{_BOUND_L}(?:chalu\s+kar(?:o|do|de)?|on\s+kar(?:\s+(?:do|de))?|चालू\s+कर(?:\s+(?:दो|दे))?|चालू\s+करा|चालुक|चालुकर|लाव){_BOUND_R}", "turn on"),
     (rf"{_BOUND_L}(?:band\s+kar(?:o|do|de)?|off\s+kar(?:\s+(?:do|de))?|बंद\s+कर(?:\s+(?:दो|दे))?|बंद\s+करा){_BOUND_R}", "turn off"),
     (rf"{_BOUND_L}(?:कर\s+दो|करा|कर){_BOUND_R}", "set"),
     (rf"{_BOUND_L}(?:thoda\s+kam|थोड़ा\s+कम){_BOUND_R}", "decrease"),

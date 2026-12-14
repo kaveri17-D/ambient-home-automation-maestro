@@ -12,6 +12,7 @@ import wave
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -125,6 +126,133 @@ class EspeakLocalTTSAdapter(BaseTTSAdapter):
         )
 
 
+_PIPER_CACHE: dict[str, Any] = {}
+_MMS_CACHE: dict[str, tuple[Any, Any]] = {}
+
+
+class NeuralLocalTTSAdapter(BaseTTSAdapter):
+    """Offline CPU neural TTS using Piper ONNX (EN/HI) and Meta MMS-TTS VITS (MR)."""
+
+    PIPER_VOICE_PATHS = {
+        "en-IN": "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+        "en-US": "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+        "en-GB": "en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+        "hi-IN": "hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx",
+        "hi-en": "hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx",
+    }
+
+    @classmethod
+    def _cache_root(cls) -> Path:
+        configured = get_settings().VOICE_TTS_MODEL_CACHE_DIR.strip()
+        if configured:
+            return Path(configured).expanduser()
+        return Path.home() / ".cache" / "ziva_models"
+
+    @classmethod
+    def is_available(cls) -> bool:
+        """Return True if at least one cached neural TTS engine is usable offline."""
+        piper_dir = cls._cache_root() / "piper"
+        has_piper = any((piper_dir / rel).exists() for rel in set(cls.PIPER_VOICE_PATHS.values()))
+        if has_piper:
+            try:
+                import piper  # type: ignore[import-not-found]  # noqa: F401
+
+                return True
+            except ImportError:
+                pass
+        return False
+
+    def _synthesize_piper_sync(self, text: str, rel_path: str) -> TTSResult | None:
+        model_path = self._cache_root() / "piper" / rel_path
+        if not model_path.exists():
+            return None
+        try:
+            from piper import PiperVoice  # type: ignore[import-not-found]
+        except ImportError:
+            return None
+
+        voice = _PIPER_CACHE.get(str(model_path))
+        if voice is None:
+            voice = PiperVoice.load(str(model_path))
+            _PIPER_CACHE[str(model_path)] = voice
+
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            voice.synthesize_wav(text, wf)
+        raw = buf.getvalue()
+        duration = 0.0
+        try:
+            with wave.open(io.BytesIO(raw), "rb") as wf:
+                duration = round(wf.getnframes() / float(wf.getframerate()), 3)
+        except wave.Error:
+            pass
+
+        return TTSResult(
+            audio_base64=base64.b64encode(raw).decode("ascii"),
+            mime_type="audio/wav",
+            provider="piper_onnx",
+            duration_seconds=duration,
+        )
+
+    def _synthesize_mms_marathi_sync(self, text: str) -> TTSResult | None:
+        model_id = "facebook/mms-tts-mar"
+        try:
+            import soundfile as sf  # type: ignore[import-not-found]
+            import torch  # type: ignore[import-not-found]
+            from transformers import AutoTokenizer, VitsModel  # type: ignore[import-not-found]
+        except ImportError:
+            return None
+
+        pair = _MMS_CACHE.get(model_id)
+        if pair is None:
+            try:
+                tok = AutoTokenizer.from_pretrained(model_id, local_files_only=True)
+                mdl = VitsModel.from_pretrained(model_id, local_files_only=True)
+            except Exception as exc:
+                logger.info("Local MMS-TTS Marathi model unavailable (%s); falling back.", exc)
+                return None
+            pair = (tok, mdl)
+            _MMS_CACHE[model_id] = pair
+
+        tok, mdl = pair
+        inputs = tok(text, return_tensors="pt")
+        with torch.no_grad():
+            waveform = mdl(**inputs).waveform[0].cpu().numpy()
+        sr = int(mdl.config.sampling_rate)
+        buf = io.BytesIO()
+        sf.write(buf, waveform, sr, format="WAV", subtype="PCM_16")
+        raw = buf.getvalue()
+        duration = round(len(waveform) / float(sr), 3)
+        return TTSResult(
+            audio_base64=base64.b64encode(raw).decode("ascii"),
+            mime_type="audio/wav",
+            provider="mms_tts_mar",
+            duration_seconds=duration,
+        )
+
+    async def synthesize(self, text: str, *, language: str = "en-IN") -> TTSResult:
+        cleaned = text.strip()
+        if not cleaned:
+            return TTSResult(
+                audio_base64=None, mime_type="audio/wav", provider="none", duration_seconds=0.0
+            )
+
+        res: TTSResult | None = None
+        if language in {"mr-IN", "mr-en", "mr"}:
+            res = await asyncio.to_thread(self._synthesize_mms_marathi_sync, cleaned)
+        else:
+            rel_path = self.PIPER_VOICE_PATHS.get(language, self.PIPER_VOICE_PATHS["en-IN"])
+            res = await asyncio.to_thread(self._synthesize_piper_sync, cleaned, rel_path)
+
+        if res is not None and res.audio_base64:
+            return res
+
+        # Honest fallback without claiming neural output
+        if shutil.which("espeak-ng"):
+            return await EspeakLocalTTSAdapter().synthesize(cleaned, language=language)
+        return await TextOnlyFallbackTTSAdapter().synthesize(cleaned, language=language)
+
+
 class TextOnlyFallbackTTSAdapter(BaseTTSAdapter):
     async def synthesize(self, text: str, *, language: str = "en-IN") -> TTSResult:
         return TTSResult(audio_base64=None, mime_type="audio/wav", provider="none", duration_seconds=0.0)
@@ -137,6 +265,8 @@ def get_tts_adapter() -> BaseTTSAdapter:
         return TextOnlyFallbackTTSAdapter()
     if mode == "http" and settings.VOICE_TTS_ENDPOINT.strip():
         return HTTPTTSAdapter(settings.VOICE_TTS_ENDPOINT.strip(), settings.HF_TOKEN.strip())
+    if mode == "neural_local" and not settings.is_vercel:
+        return NeuralLocalTTSAdapter()
     if mode == "espeak":
         if shutil.which("espeak-ng"):
             return EspeakLocalTTSAdapter()
@@ -145,6 +275,8 @@ def get_tts_adapter() -> BaseTTSAdapter:
     # auto
     if settings.VOICE_TTS_ENDPOINT.strip():
         return HTTPTTSAdapter(settings.VOICE_TTS_ENDPOINT.strip(), settings.HF_TOKEN.strip())
+    if not settings.is_vercel and NeuralLocalTTSAdapter.is_available():
+        return NeuralLocalTTSAdapter()
     if shutil.which("espeak-ng"):
         return EspeakLocalTTSAdapter()
     return TextOnlyFallbackTTSAdapter()
