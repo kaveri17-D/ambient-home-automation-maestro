@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, is_token_revoked
 from app.models import AutomationRule, Device, HouseholdMember, Room, Sensor, User
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -25,6 +25,8 @@ def get_current_user(
         )
     try:
         payload = decode_access_token(credentials.credentials)
+        if is_token_revoked(payload.get("jti")):
+            raise ValueError("Token revoked")
         user_id = int(payload["sub"])
     except Exception:
         raise HTTPException(

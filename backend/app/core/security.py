@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import threading
+import time
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -9,6 +12,30 @@ import bcrypt
 import jwt
 
 from app.core.config import get_settings
+
+_REVOKED_LOCK = threading.Lock()
+_REVOKED_JTIS: dict[str, float] = {}
+
+
+def revoke_token_jti(jti: str | None, expires_at_ts: float | None = None) -> None:
+    """Record a revoked JWT ID until its natural expiration."""
+    if not jti:
+        return
+    exp = float(expires_at_ts or (time.time() + 86400))
+    with _REVOKED_LOCK:
+        _REVOKED_JTIS[jti] = exp
+
+
+def is_token_revoked(jti: str | None) -> bool:
+    """Return True if the JWT ID has been explicitly revoked."""
+    if not jti:
+        return False
+    now = time.time()
+    with _REVOKED_LOCK:
+        expired = [k for k, v in _REVOKED_JTIS.items() if v <= now]
+        for k in expired:
+            _REVOKED_JTIS.pop(k, None)
+        return jti in _REVOKED_JTIS
 
 
 def hash_password(plain_password: str) -> str:
@@ -48,6 +75,7 @@ def create_access_token(
     )
     payload: dict[str, Any] = {
         "sub": str(subject),
+        "jti": uuid.uuid4().hex,
         "iat": now,
         "exp": expire,
     }
@@ -57,10 +85,13 @@ def create_access_token(
 
 
 def decode_access_token(token: str) -> dict[str, Any]:
-    """Decode and validate a JWT access token."""
+    """Decode and validate a JWT access token (including revocation check)."""
     settings = get_settings()
-    return jwt.decode(
+    payload = jwt.decode(
         token,
         settings.JWT_SECRET_KEY,
         algorithms=[settings.JWT_ALGORITHM],
     )
+    if is_token_revoked(payload.get("jti")):
+        raise jwt.InvalidTokenError("Token has been revoked.")
+    return payload

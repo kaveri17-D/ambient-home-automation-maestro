@@ -288,6 +288,16 @@ def logout(
     response: Response,
     settings: Settings = Depends(get_settings),
 ) -> dict[str, str]:
+    auth_header = request.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        raw_tok = auth_header.split(" ", 1)[1].strip()
+        try:
+            from app.core.security import decode_access_token, revoke_token_jti
+
+            payload = decode_access_token(raw_tok)
+            revoke_token_jti(payload.get("jti"), payload.get("exp"))
+        except Exception:
+            pass
     request_origin = resolve_request_origin(request.headers, request.url)
     _clear_google_oauth_cookies(response, request_origin=request_origin, settings=settings)
     return {"detail": "Signed out successfully."}

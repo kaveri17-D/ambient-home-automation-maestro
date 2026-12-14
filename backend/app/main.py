@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -45,8 +46,8 @@ async def _local_scheduler_loop() -> None:
             with SessionLocal() as db:
                 await process_due_scheduled_actions(db)
                 await process_due_timers(db)
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger("ambient.scheduler").warning("Scheduler loop tick error: %s", exc)
         await asyncio.sleep(5.0)
 
 
@@ -97,6 +98,11 @@ async def correlation_id_middleware(request: Any, call_next: Any) -> Any:
     cid = set_correlation_id(request.headers.get("X-Correlation-ID"))
     response = await call_next(request)
     response.headers["X-Correlation-ID"] = cid
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    if str(request.url.path).startswith("/api/v1/auth"):
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 
