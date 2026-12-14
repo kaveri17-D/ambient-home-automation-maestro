@@ -145,16 +145,17 @@ export function startDualEngineVoiceCapture(options: DualVoiceCaptureOptions): V
         }
         if (res.asr_status === "asr_model_unconfigured") {
           options.onError(
-            `Browser Speech API is unavailable (${speechErrCode}) and no server ASR model is active on this host. Run Ziva locally for offline Faster-Whisper ASR, use Chrome/Edge with Web Speech, or type your command below.`
+            `Browser Speech API is unavailable (${speechErrCode}) and no server ASR model is active on this host. Configure Gemini or Faster-Whisper ASR, use Chrome/Edge with Web Speech, or type your command below.`
           );
           return;
         }
         if (res.asr_status.startsWith("remote_error_")) {
           const code = res.asr_status.replace("remote_error_", "");
+          const providerLabel = res.asr_provider || "Server ASR";
           options.onError(
             code === "401" || code === "403"
-              ? `Hugging Face Whisper ASR rejected HF_TOKEN (${code} Unauthorized) — enable "Make calls to Inference Providers" on your HF token and re-add it without quotes, or type your command below.`
-              : `Hugging Face Whisper ASR returned HTTP ${code} — try again or type your command below.`
+              ? `${providerLabel} rejected credentials (${code} Unauthorized) — check backend ASR key configuration or type your command below.`
+              : `${providerLabel} returned HTTP ${code} — please try again or type your command below.`
           );
           return;
         }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import io
 import logging
 import struct
@@ -42,6 +43,33 @@ class BaseASRAdapter(ABC):
         """Convert audio frame to text transcript."""
 
 
+def _frame_to_audio_bytes_and_mime(frame: AudioFrame) -> tuple[bytes, str]:
+    """Convert an AudioFrame into encoded audio bytes and its MIME type."""
+    fmt = (frame.audio_format or "wav").lower().strip()
+    mime_map = {
+        "webm": "audio/webm",
+        "ogg": "audio/ogg",
+        "mp4": "audio/mp4",
+        "m4a": "audio/mp4",
+        "mp3": "audio/mpeg",
+        "mpeg": "audio/mpeg",
+    }
+    if fmt == "pcm16":
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wf:
+            wf.setnchannels(frame.channels or 1)
+            wf.setsampwidth(2)
+            wf.setframerate(frame.sample_rate or 16000)
+            pcm = (
+                struct.pack(f"<{len(frame.pcm16_samples)}h", *frame.pcm16_samples)
+                if frame.pcm16_samples
+                else frame.raw_bytes
+            )
+            wf.writeframes(pcm)
+        return buf.getvalue(), "audio/wav"
+    return frame.raw_bytes, mime_map.get(fmt, "audio/wav")
+
+
 class HTTPInferenceASRAdapter(BaseASRAdapter):
     """Delegates audio transcription to an external GPU ASR or Hugging Face Router service."""
 
@@ -72,27 +100,7 @@ class HTTPInferenceASRAdapter(BaseASRAdapter):
         try:
             async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
                 if self.provider == "huggingface_router":
-                    mime = (
-                        "audio/webm"
-                        if frame.audio_format == "webm"
-                        else "audio/ogg"
-                        if frame.audio_format == "ogg"
-                        else "audio/wav"
-                    )
-                    payload_bytes = frame.raw_bytes
-                    if frame.audio_format == "pcm16":
-                        buf = io.BytesIO()
-                        with wave.open(buf, "wb") as wf:
-                            wf.setnchannels(1)
-                            wf.setsampwidth(2)
-                            wf.setframerate(frame.sample_rate)
-                            pcm = (
-                                struct.pack(f"<{len(frame.pcm16_samples)}h", *frame.pcm16_samples)
-                                if frame.pcm16_samples
-                                else frame.raw_bytes
-                            )
-                            wf.writeframes(pcm)
-                        payload_bytes = buf.getvalue()
+                    payload_bytes, mime = _frame_to_audio_bytes_and_mime(frame)
                     resp = await client.post(
                         self.endpoint,
                         headers={**headers, "Content-Type": mime},
@@ -269,6 +277,143 @@ class FasterWhisperLocalASRAdapter(BaseASRAdapter):
         return res
 
 
+class GeminiAudioASRAdapter(BaseASRAdapter):
+    """Serverless-safe multimodal ASR adapter using the configured free-tier Gemini model."""
+
+    _ENDPOINT_TEMPLATE = (
+        "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    )
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "gemini-3.5-flash-lite",
+        timeout_seconds: float = 15.0,
+    ) -> None:
+        self.api_key = api_key.strip()
+        self.model = model.strip() or "gemini-3.5-flash-lite"
+        self.timeout_seconds = timeout_seconds
+
+    async def transcribe(
+        self,
+        frame: AudioFrame,
+        *,
+        language_hint: str | None = None,
+        text_hint: str | None = None,
+    ) -> ASRResult:
+        if text_hint and text_hint.strip():
+            return ASRResult(
+                text=text_hint.strip(),
+                provider="hybrid_text_hint",
+                status="ok",
+                confidence=0.95,
+                language_hint=language_hint,
+            )
+        if not self.api_key:
+            return ASRResult(
+                text="",
+                provider=f"gemini_asr:{self.model}",
+                status="asr_model_unconfigured",
+                confidence=0.0,
+                language_hint=language_hint,
+            )
+        payload_bytes, mime = _frame_to_audio_bytes_and_mime(frame)
+        if not payload_bytes:
+            return ASRResult(
+                text="",
+                provider=f"gemini_asr:{self.model}",
+                status="empty_audio",
+                confidence=0.0,
+                language_hint=language_hint,
+            )
+        lang_clause = (
+            f" Expected language hint: {language_hint}."
+            if language_hint and language_hint != "auto"
+            else ""
+        )
+        prompt = (
+            "Transcribe the spoken audio verbatim in its original language "
+            "(English, Hindi, Marathi, or Hinglish). Return only the exact transcript text "
+            "with no extra commentary or quotes. If there is no intelligible speech, return an empty string."
+            + lang_clause
+        )
+        body = {
+            "contents": [
+                {
+                    "parts": [
+                        {"text": prompt},
+                        {
+                            "inline_data": {
+                                "mime_type": mime,
+                                "data": base64.b64encode(payload_bytes).decode("ascii"),
+                            }
+                        },
+                    ]
+                }
+            ],
+            "generationConfig": {"temperature": 0.0, "maxOutputTokens": 256},
+        }
+        url = self._ENDPOINT_TEMPLATE.format(model=self.model)
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                resp = await client.post(
+                    url,
+                    headers={"x-goog-api-key": self.api_key},
+                    json=body,
+                )
+                resp.raise_for_status()
+                data = resp.json()
+            candidates = data.get("candidates") or []
+            parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+            transcript = " ".join(
+                str(p.get("text", "")).strip() for p in parts if isinstance(p, dict)
+            ).strip()
+            return ASRResult(
+                text=transcript,
+                provider=f"gemini_asr:{self.model}",
+                status="ok",
+                confidence=0.9 if transcript else 0.0,
+                language_hint=language_hint,
+            )
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            logger.warning("Gemini ASR (%s) HTTP %s", self.model, code)
+            return ASRResult(
+                text="",
+                provider=f"gemini_asr:{self.model}",
+                status=f"remote_error_{code}",
+                confidence=0.0,
+                language_hint=language_hint,
+            )
+        except Exception as exc:
+            logger.warning("Gemini ASR (%s) request failed (%s)", self.model, type(exc).__name__)
+            return ASRResult(
+                text="",
+                provider=f"gemini_asr:{self.model}",
+                status="asr_request_failed",
+                confidence=0.0,
+                language_hint=language_hint,
+            )
+
+
+def get_effective_asr_label() -> str:
+    """Return the active ASR provider label matching get_asr_adapter()."""
+    settings = get_settings()
+    if settings.VOICE_ASR_PROVIDER == "faster_whisper_local" and not settings.is_vercel:
+        return "faster_whisper_local"
+    if settings.HF_TOKEN.strip() and settings.VOICE_ASR_PROVIDER in {"huggingface_router", "fallback"}:
+        return "huggingface_router"
+    if settings.VOICE_ASR_PROVIDER in {"indic_conformer_http", "whisper_http"} and settings.VOICE_ASR_ENDPOINT:
+        return settings.VOICE_ASR_PROVIDER
+    if (
+        settings.GEMINI_ENABLED
+        and settings.GEMINI_API_KEY.strip()
+        and settings.VOICE_ASR_PROVIDER in {"gemini_asr", "fallback", "faster_whisper_local"}
+    ):
+        return f"gemini_asr:{settings.GEMINI_MODEL}"
+    return settings.VOICE_ASR_PROVIDER
+
+
 def get_asr_adapter() -> BaseASRAdapter:
     settings = get_settings()
     if settings.VOICE_ASR_PROVIDER == "faster_whisper_local" and not settings.is_vercel:
@@ -289,5 +434,15 @@ def get_asr_adapter() -> BaseASRAdapter:
             provider=settings.VOICE_ASR_PROVIDER,
             endpoint=settings.VOICE_ASR_ENDPOINT,
             timeout_seconds=settings.VOICE_ASR_TIMEOUT_SECONDS,
+        )
+    if (
+        settings.GEMINI_ENABLED
+        and settings.GEMINI_API_KEY.strip()
+        and settings.VOICE_ASR_PROVIDER in {"gemini_asr", "fallback", "faster_whisper_local"}
+    ):
+        return GeminiAudioASRAdapter(
+            api_key=settings.GEMINI_API_KEY,
+            model=settings.GEMINI_MODEL,
+            timeout_seconds=max(settings.VOICE_ASR_TIMEOUT_SECONDS, 15.0),
         )
     return LocalFallbackASRAdapter()

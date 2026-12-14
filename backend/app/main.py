@@ -24,6 +24,7 @@ from app.iot.simulator import iot_simulator
 from app.models import User
 from app.voice.audio_capture.processor import AudioValidationError
 from app.voice.conversation.memory import process_voice_chat_turn
+from app.voice.speech_recognition.asr_adapter import get_effective_asr_label
 from app.voice.voice_session import (
     create_or_resume_session,
     transcribe_speech_pipeline,
@@ -97,11 +98,7 @@ app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 async def health_check() -> dict[str, Any]:
     db_ok = check_database_health()
     redis_ok = await redis_manager.ping()
-    effective_asr = (
-        "huggingface_router"
-        if (settings.HF_TOKEN.strip() and settings.VOICE_ASR_PROVIDER in {"huggingface_router", "fallback"})
-        else settings.VOICE_ASR_PROVIDER
-    )
+    effective_asr = get_effective_asr_label()
     return {
         "status": "ok" if db_ok else "degraded",
         "environment": settings.ENVIRONMENT,

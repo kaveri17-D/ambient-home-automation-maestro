@@ -571,8 +571,9 @@ def test_hf_asr_adapter_and_ogg_audio_validation(
     finally:
         get_settings.cache_clear()
 
-    # Without HF_TOKEN, silent WebM audio returns clear asr_model_unconfigured diagnostic
+    # Without HF_TOKEN or GEMINI_API_KEY on Vercel, silent WebM audio returns clear asr_model_unconfigured diagnostic
     monkeypatch.setenv("HF_TOKEN", "")
+    monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setenv("VERCEL", "1")
     get_settings.cache_clear()
     try:

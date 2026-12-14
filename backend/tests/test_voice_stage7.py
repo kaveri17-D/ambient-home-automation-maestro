@@ -164,3 +164,57 @@ def test_local_fallback_asr_delegates_to_faster_whisper_without_hf_token(
     finally:
         _WHISPER_CACHE.pop("small", None)
         get_settings.cache_clear()
+
+
+def test_vercel_serverless_selects_gemini_asr_without_hf_token(monkeypatch: pytest.MonkeyPatch):
+    """On Vercel serverless without HF_TOKEN, GeminiAudioASRAdapter is selected and transcribes audio."""
+    import asyncio
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from app.core.config import get_settings
+    from app.voice.audio_capture.processor import AudioFrame
+    from app.voice.speech_recognition.asr_adapter import (
+        GeminiAudioASRAdapter,
+        get_asr_adapter,
+        get_effective_asr_label,
+    )
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("HF_TOKEN", "")
+    monkeypatch.setenv("VOICE_ASR_PROVIDER", "faster_whisper_local")
+    monkeypatch.setenv("GEMINI_ENABLED", "true")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    get_settings.cache_clear()
+
+    try:
+        adapter = get_asr_adapter()
+        assert isinstance(adapter, GeminiAudioASRAdapter)
+        assert get_effective_asr_label() == "gemini_asr:gemini-3.5-flash-lite"
+
+        mock_resp = MagicMock()
+        mock_resp.raise_for_status = MagicMock()
+        mock_resp.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": "Turn on the living room light"}]}}]
+        }
+        mock_client = MagicMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.post = AsyncMock(return_value=mock_resp)
+
+        frame = AudioFrame(
+            pcm16_samples=[100] * 320,
+            raw_bytes=b"\x1a\x45\xdf\xa3" + b"\x00" * 64,
+            sample_rate=16000,
+            channels=1,
+            duration_seconds=0.02,
+            audio_format="webm",
+        )
+        with patch("app.voice.speech_recognition.asr_adapter.httpx.AsyncClient", return_value=mock_client):
+            res = asyncio.run(adapter.transcribe(frame, language_hint="en-IN"))
+
+        assert res.status == "ok"
+        assert res.provider == "gemini_asr:gemini-3.5-flash-lite"
+        assert res.text == "Turn on the living room light"
+    finally:
+        get_settings.cache_clear()
