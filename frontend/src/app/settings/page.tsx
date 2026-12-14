@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Brain, Cpu, Languages, RefreshCw, Server, ShieldCheck, Trash2, Users } from "lucide-react";
 
 import { useAmbient } from "@/components/providers/ambient-provider";
+import { HardwareIntegrationsPanel } from "@/components/hardware/hardware-integrations-panel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -448,6 +449,8 @@ export default function SettingsPage() {
           </p>
         </CardContent>
       </Card>
+
+      <HardwareIntegrationsPanel />
     </div>
   );
 }

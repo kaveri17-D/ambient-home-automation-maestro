@@ -124,6 +124,17 @@ class Device(Base):
     protocol: Mapped[str] = mapped_column(String(32), default="simulator", nullable=False)
     hardware_id: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
     mqtt_topic: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    integration_id: Mapped[int | None] = mapped_column(
+        ForeignKey("hardware_integrations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    native_device_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    manufacturer: Mapped[str] = mapped_column(String(80), default="Ziva", nullable=False)
+    model: Mapped[str] = mapped_column(String(80), default="Virtual", nullable=False)
+    firmware_version: Mapped[str] = mapped_column(String(40), default="1.0.0", nullable=False)
+    capabilities: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    supported_commands: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    health_status: Mapped[str] = mapped_column(String(32), default="healthy", nullable=False)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     is_online: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_on: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     state_payload: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
@@ -577,3 +588,55 @@ class ScheduledAction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     user: Mapped[User] = relationship(back_populates="scheduled_actions")
+
+
+class HardwareIntegration(Base):
+    __tablename__ = "hardware_integrations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    household_id: Mapped[int | None] = mapped_column(
+        ForeignKey("households.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    protocol: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    driver_id: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    encrypted_secrets: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="configured", nullable=False)
+    health_status: Mapped[str] = mapped_column(String(32), default="unknown", nullable=False)
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+
+
+class DeviceCommand(Base):
+    __tablename__ = "device_commands"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    command_uuid: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    household_id: Mapped[int | None] = mapped_column(
+        ForeignKey("households.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    device_id: Mapped[int] = mapped_column(
+        ForeignKey("devices.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    params_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    authorization_result: Mapped[str] = mapped_column(String(40), default="authorized", nullable=False)
+    status: Mapped[str] = mapped_column(String(40), default="pending", nullable=False, index=True)
+    acknowledged: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    failure_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Plug,
   Radio,
   Settings,
   Sliders,
@@ -33,6 +34,7 @@ const PUBLIC_PATHS = new Set(["/login", "/register"]);
 const NAV_ITEMS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/devices", label: "Devices", icon: Cpu },
+  { href: "/integrations", label: "Integrations", icon: Plug },
   { href: "/rooms", label: "Rooms", icon: DoorOpen },
   { href: "/automations", label: "Automations", icon: Sliders },
   { href: "/sensors", label: "Telemetry", icon: Activity },

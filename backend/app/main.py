@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.database import check_database_health, get_db, init_serverless_database
-from app.core.logging import setup_logging
+from app.core.logging import set_correlation_id, setup_logging
 from app.core.redis_client import redis_manager
 from app.core.security import decode_access_token
 from app.core.ws_manager import ws_manager
@@ -91,6 +91,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def correlation_id_middleware(request: Any, call_next: Any) -> Any:
+    cid = set_correlation_id(request.headers.get("X-Correlation-ID"))
+    response = await call_next(request)
+    response.headers["X-Correlation-ID"] = cid
+    return response
+
+
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 
 
@@ -114,6 +123,29 @@ async def health_check() -> dict[str, Any]:
         },
         "websocket_clients": ws_manager.active_count,
         "voice_websocket_clients": voice_ws_manager.active_count,
+    }
+
+
+@app.get("/ready", tags=["System"])
+async def readiness_check() -> dict[str, Any]:
+    db_ok = check_database_health()
+    return {
+        "ready": db_ok,
+        "database": "connected" if db_ok else "disconnected",
+        "serverless": settings.is_vercel,
+    }
+
+
+@app.get("/metrics", tags=["System"])
+async def system_metrics() -> dict[str, Any]:
+    from app.hardware.manager import hardware_manager
+
+    return {
+        "websocket_clients": ws_manager.active_count,
+        "voice_websocket_clients": voice_ws_manager.active_count,
+        "active_hardware_adapters": len(hardware_manager._adapters),
+        "simulator_enabled": iot_simulator.is_enabled,
+        "mqtt_connected": mqtt_bridge.is_connected,
     }
 
 

@@ -501,4 +501,133 @@ export const api = {
     request<import("@/types/ambient").Household>(`/api/v1/households/${householdId}/rooms/${roomId}`, {
       method: "POST",
     }),
+
+  // Universal Hardware Integrations (Parts 2-8)
+  getHardwareCatalog: () =>
+    request<{
+      protocols: Array<{
+        protocol: string;
+        name: string;
+        category: string;
+        requires_gateway: boolean;
+        fields: Array<{
+          key: string;
+          label: string;
+          type: string;
+          required?: boolean;
+          default?: string | number | boolean;
+          placeholder?: string;
+          options?: string[];
+        }>;
+      }>;
+      custom_drivers: Array<{
+        driver_id: string;
+        name: string;
+        protocol: string;
+        version: string;
+        manufacturer: string;
+        description: string;
+        supported_capabilities: string[];
+      }>;
+      capabilities: Array<{
+        id: string;
+        supported_commands: string[];
+        state_keys: string[];
+        high_risk_commands: string[];
+        description: string;
+      }>;
+    }>("/api/v1/hardware/catalog"),
+  getHardwareDashboard: () =>
+    request<{
+      total_integrations: number;
+      connected_integrations: number;
+      total_devices: number;
+      online_devices: number;
+      offline_devices: number;
+      failed_commands_recent: number;
+      integrations: Array<{
+        id: number;
+        name: string;
+        protocol: string;
+        driver_id?: string | null;
+        config: Record<string, unknown>;
+        has_secrets: boolean;
+        status: string;
+        health_status: string;
+        last_error?: string | null;
+        last_synced_at?: string | null;
+      }>;
+    }>("/api/v1/hardware/dashboard"),
+  createHardwareIntegration: (payload: {
+    name: string;
+    protocol: string;
+    driver_id?: string | null;
+    config: Record<string, unknown>;
+  }) =>
+    request<{
+      id: number;
+      name: string;
+      protocol: string;
+      status: string;
+      health_status: string;
+    }>("/api/v1/hardware/integrations", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  testHardwareIntegration: (id: number) =>
+    request<{
+      integration: { id: number; status: string; health_status: string; last_error?: string | null };
+      health: { connected: boolean; circuit_state: string; failure_count: number; last_error?: string | null };
+    }>(`/api/v1/hardware/integrations/${id}/test`, { method: "POST" }),
+  discoverHardwareDevices: (id: number) =>
+    request<{
+      integration_id: number;
+      protocol: string;
+      count: number;
+      devices: Array<{
+        native_device_id: string;
+        name: string;
+        device_type: string;
+        protocol: string;
+        manufacturer: string;
+        model: string;
+        firmware_version: string;
+        capabilities: string[];
+        is_online: boolean;
+      }>;
+    }>(`/api/v1/hardware/integrations/${id}/discover`, { method: "POST" }),
+  registerDiscoveredDevice: (
+    integrationId: number,
+    payload: {
+      room_id: number;
+      native_device_id: string;
+      name: string;
+      device_type: string;
+      manufacturer: string;
+      model: string;
+      firmware_version: string;
+      capabilities: string[];
+    }
+  ) =>
+    request<{ id: number; name: string; capabilities: string[] }>(
+      `/api/v1/hardware/integrations/${integrationId}/register-device`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  deleteHardwareIntegration: (id: number) =>
+    request<void>(`/api/v1/hardware/integrations/${id}`, { method: "DELETE" }),
+  listHardwareCommands: (limit = 20) =>
+    request<
+      Array<{
+        id: number;
+        command_uuid: string;
+        device_id: number;
+        action: string;
+        status: string;
+        acknowledged: boolean;
+        authorization_result: string;
+        failure_reason?: string | null;
+        duration_ms: number;
+        created_at: string;
+      }>
+    >(`/api/v1/hardware/commands?limit=${limit}`),
 };

@@ -8,6 +8,7 @@ from app.api.v1 import (
     automations,
     devices,
     google_auth,
+    hardware,
     households,
     memories,
     notifications,
@@ -25,6 +26,7 @@ api_router.include_router(households.router)
 api_router.include_router(memories.router)
 api_router.include_router(rooms.router)
 api_router.include_router(devices.router)
+api_router.include_router(hardware.router)
 api_router.include_router(sensors.router)
 api_router.include_router(automations.router)
 api_router.include_router(notifications.router)
