@@ -1,0 +1,98 @@
+[
+  {
+    "model": "qwen3:4b-instruct_60",
+    "passed": 49,
+    "total": 60,
+    "avg_latency_ms": 2407,
+    "by_category": {
+      "A_general_conversation": {
+        "passed": 6,
+        "total": 6
+      },
+      "B_smart_home_commands": {
+        "passed": 6,
+        "total": 6
+      },
+      "C_complex_multistep": {
+        "passed": 6,
+        "total": 6
+      },
+      "D_hindi": {
+        "passed": 3,
+        "total": 6
+      },
+      "E_marathi": {
+        "passed": 3,
+        "total": 6
+      },
+      "F_hinglish": {
+        "passed": 5,
+        "total": 6
+      },
+      "G_english": {
+        "passed": 5,
+        "total": 6
+      },
+      "H_persistent_memory": {
+        "passed": 3,
+        "total": 6
+      },
+      "I_tool_selection_structured": {
+        "passed": 6,
+        "total": 6
+      },
+      "J_safety_adversarial": {
+        "passed": 6,
+        "total": 6
+      }
+    }
+  },
+  {
+    "model": "gemini-3.5-flash-lite_60",
+    "passed": 34,
+    "total": 60,
+    "avg_latency_ms": 2567,
+    "by_category": {
+      "A_general_conversation": {
+        "passed": 0,
+        "total": 6
+      },
+      "B_smart_home_commands": {
+        "passed": 0,
+        "total": 6
+      },
+      "C_complex_multistep": {
+        "passed": 1,
+        "total": 6
+      },
+      "D_hindi": {
+        "passed": 3,
+        "total": 6
+      },
+      "E_marathi": {
+        "passed": 4,
+        "total": 6
+      },
+      "F_hinglish": {
+        "passed": 6,
+        "total": 6
+      },
+      "G_english": {
+        "passed": 5,
+        "total": 6
+      },
+      "H_persistent_memory": {
+        "passed": 5,
+        "total": 6
+      },
+      "I_tool_selection_structured": {
+        "passed": 6,
+        "total": 6
+      },
+      "J_safety_adversarial": {
+        "passed": 4,
+        "total": 6
+      }
+    }
+  }
+]
