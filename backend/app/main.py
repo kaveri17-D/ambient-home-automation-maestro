@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import time
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -113,14 +114,22 @@ app.include_router(api_router, prefix=settings.API_V1_PREFIX)
 async def health_check() -> dict[str, Any]:
     db_ok = check_database_health()
     redis_ok = await redis_manager.ping()
+    redis_status = redis_manager.health_label() if redis_ok else "fallback_memory"
+    mqtt_host = (settings.MQTT_BROKER_HOST or "").strip().lower()
+    if not mqtt_bridge.is_connected:
+        mqtt_status = "disconnected"
+    elif mqtt_host in {"localhost", "127.0.0.1", "::1", ""}:
+        mqtt_status = "local_connected"
+    else:
+        mqtt_status = "managed_connected"
     effective_asr = get_effective_asr_label()
     return {
         "status": "ok" if db_ok else "degraded",
         "environment": settings.ENVIRONMENT,
         "services": {
             "database": "connected" if db_ok else "disconnected",
-            "redis": "connected" if redis_ok else "fallback_memory",
-            "mqtt": "connected" if mqtt_bridge.is_connected else "disconnected",
+            "redis": redis_status,
+            "mqtt": mqtt_status,
             "simulator": "running" if iot_simulator.is_enabled else "stopped",
             "ai_gemini": "configured" if settings.gemini_configured else "fallback_deterministic",
             "ai_primary_provider": settings.AI_PRIMARY_PROVIDER,
@@ -217,6 +226,12 @@ async def live_websocket(
         ws_manager.disconnect(websocket)
 
 
+_WS_VOICE_IDEMPOTENCY: dict[tuple[int, str], tuple[float, dict[str, Any]]] = {}
+_WS_MAX_TEXT_FRAME_BYTES = 131072
+_WS_RATE_WINDOW_SECONDS = 10.0
+_WS_RATE_MAX_MSGS = 25
+
+
 @app.websocket("/ws/voice")
 async def voice_websocket(
     websocket: WebSocket,
@@ -234,6 +249,7 @@ async def voice_websocket(
     session = create_or_resume_session(db, user_id=user.id)
     active_session_uuid = session.session_uuid
     audio_buffer = bytearray()
+    msg_timestamps: list[float] = []
 
     try:
         await voice_ws_manager.send_to_user(
@@ -272,6 +288,20 @@ async def voice_websocket(
 
             raw_text = frame_msg.get("text")
             if not raw_text:
+                continue
+            now_mono = time.monotonic()
+            msg_timestamps = [t for t in msg_timestamps if now_mono - t < _WS_RATE_WINDOW_SECONDS]
+            if len(msg_timestamps) >= _WS_RATE_MAX_MSGS:
+                await voice_ws_manager.send_to_user(
+                    user.id, "voice_error", {"detail": "Voice WebSocket rate limit exceeded. Slow down."}
+                )
+                continue
+            msg_timestamps.append(now_mono)
+
+            if len(raw_text.encode("utf-8", errors="ignore")) > _WS_MAX_TEXT_FRAME_BYTES and '"audio_base64"' not in raw_text:
+                await voice_ws_manager.send_to_user(
+                    user.id, "voice_error", {"detail": "WebSocket text frame exceeds maximum allowed size."}
+                )
                 continue
             if raw_text.strip().lower() == "ping":
                 await websocket.send_json({"type": "pong"})
@@ -338,6 +368,16 @@ async def voice_websocket(
                             {"detail": "No speech detected — say something or type a command below."},
                         )
                         continue
+                    client_turn_id = str(msg.get("client_turn_id") or "").strip()[:64]
+                    if client_turn_id:
+                        now_idem = time.monotonic()
+                        # Prune expired idempotency entries (>120s)
+                        for k in [k for k, (ts, _) in _WS_VOICE_IDEMPOTENCY.items() if now_idem - ts > 120.0]:
+                            _WS_VOICE_IDEMPOTENCY.pop(k, None)
+                        cached_entry = _WS_VOICE_IDEMPOTENCY.get((user.id, client_turn_id))
+                        if cached_entry is not None:
+                            await voice_ws_manager.send_to_user(user.id, "voice_reply", cached_entry[1])
+                            continue
                     target_session_uuid = active_session_uuid
                     if "session_uuid" in msg and msg.get("session_uuid") is None:
                         session = create_or_resume_session(db, user_id=user.id)
@@ -361,6 +401,8 @@ async def voice_websocket(
                         **chat_res,
                         "created_at": chat_res["created_at"].isoformat(),
                     }
+                    if client_turn_id:
+                        _WS_VOICE_IDEMPOTENCY[(user.id, client_turn_id)] = (time.monotonic(), chat_payload)
                     await voice_ws_manager.send_to_user(user.id, "voice_reply", chat_payload)
                 except (AudioValidationError, ValueError, PermissionError) as exc:
                     await voice_ws_manager.send_to_user(user.id, "voice_error", {"detail": str(exc)})

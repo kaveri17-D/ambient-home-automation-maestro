@@ -1,0 +1,35 @@
+[
+  {
+    "id": "G-01",
+    "ok": true,
+    "reason": "ok",
+    "tools": [
+      "get_sensor_readings"
+    ]
+  },
+  {
+    "id": "G-02",
+    "ok": true,
+    "reason": "ok",
+    "tools": [
+      "get_rooms"
+    ]
+  },
+  {
+    "id": "H-02",
+    "ok": true,
+    "reason": "ok",
+    "tools": [
+      "get_memories"
+    ]
+  },
+  {
+    "id": "H-03",
+    "ok": false,
+    "reason": "expected_tool=update_memory got=['get_memories', 'save_memory']",
+    "tools": [
+      "get_memories",
+      "save_memory"
+    ]
+  }
+]

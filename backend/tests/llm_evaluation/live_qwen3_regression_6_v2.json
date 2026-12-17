@@ -1,0 +1,48 @@
+[
+  {
+    "id": "D-05",
+    "ok": true,
+    "reason": "ok",
+    "tools": [
+      "get_devices"
+    ]
+  },
+  {
+    "id": "E-02",
+    "ok": true,
+    "reason": "ok",
+    "tools": [
+      "control_device"
+    ]
+  },
+  {
+    "id": "E-05",
+    "ok": false,
+    "reason": "expected_tool=get_sensor_readings got=[]",
+    "tools": []
+  },
+  {
+    "id": "E-06",
+    "ok": true,
+    "reason": "ok",
+    "tools": [
+      "set_response_language"
+    ]
+  },
+  {
+    "id": "H-02",
+    "ok": true,
+    "reason": "ok",
+    "tools": [
+      "get_memories"
+    ]
+  },
+  {
+    "id": "H-03",
+    "ok": true,
+    "reason": "ok",
+    "tools": [
+      "update_memory"
+    ]
+  }
+]

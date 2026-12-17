@@ -187,7 +187,8 @@ class GetMemoriesArgs(BaseModel):
 
 
 class UpdateMemoryArgs(BaseModel):
-    memory_id: int
+    memory_id: int | None = Field(default=None, description="Numeric memory ID if known")
+    memory_key: str | None = Field(default=None, min_length=2, max_length=160, description="Canonical memory key e.g. morning_wakeup_time")
     content: str = Field(min_length=2, max_length=2000)
     category: Literal["preference", "household", "device", "routine", "date", "fact"] | None = None
 
@@ -293,7 +294,7 @@ REGISTERED_TOOLS: dict[str, RegisteredTool] = {
     ),
     "set_brightness": RegisteredTool("set_brightness", "smart_home", "Set brightness (1-100%) on a user light.", SetBrightnessArgs),
     "set_temperature": RegisteredTool("set_temperature", "smart_home", "Set target temperature (16-30°C) on a user AC or thermostat.", SetTemperatureArgs),
-    "set_fan_speed": RegisteredTool("set_fan_speed", "smart_home", "Set fan speed (1-3) on a user fan.", SetFanSpeedArgs),
+    "set_fan_speed": RegisteredTool("set_fan_speed", "smart_home", "Change ONLY the fan speed level (1-3) when a specific speed is requested; use control_device for ON/OFF.", SetFanSpeedArgs),
     "control_room": RegisteredTool("control_room", "smart_home", "Control devices inside a specific user-owned room.", ControlRoomArgs),
     "control_device_category": RegisteredTool("control_device_category", "smart_home", "Control all devices of a category (e.g. light, fan, ac).", ControlDeviceCategoryArgs),
     "activate_scene": RegisteredTool("activate_scene", "smart_home", "Activate movie_night, good_night, away, or morning_wakeup scene.", ActivateSceneArgs),
@@ -310,9 +311,9 @@ REGISTERED_TOOLS: dict[str, RegisteredTool] = {
     "create_task": RegisteredTool("create_task", "productivity", "Create a personal to-do task.", CreateTaskArgs),
     "list_tasks": RegisteredTool("list_tasks", "productivity", "List the user's tasks.", ListTasksArgs),
     "complete_task": RegisteredTool("complete_task", "productivity", "Mark a user task completed.", CompleteTaskArgs),
-    "save_memory": RegisteredTool("save_memory", "productivity", "Save or update a durable user preference, household fact, or routine memory.", SaveMemoryArgs),
+    "save_memory": RegisteredTool("save_memory", "productivity", "Save a NEW durable user preference, household fact, or routine memory.", SaveMemoryArgs),
     "get_memories": RegisteredTool("get_memories", "productivity", "Retrieve saved user memories and preferences.", GetMemoriesArgs),
-    "update_memory": RegisteredTool("update_memory", "productivity", "Update an existing user memory by ID.", UpdateMemoryArgs),
+    "update_memory": RegisteredTool("update_memory", "productivity", "Update an EXISTING user memory or preference by memory_id or memory_key.", UpdateMemoryArgs),
     "delete_memory": RegisteredTool("delete_memory", "productivity", "Forget/delete a user memory by ID or memory_key.", DeleteMemoryArgs),
     "create_calendar_event": RegisteredTool("create_calendar_event", "productivity", "Create a calendar event and check schedule conflicts.", CreateCalendarEventArgs),
     "list_calendar_events": RegisteredTool("list_calendar_events", "productivity", "List today's and upcoming calendar events.", ListCalendarEventsArgs),
@@ -392,7 +393,7 @@ _MUTATION_HINTS = (
     "करा", "कर.", "सेट", "जलाओ", "बुझाओ", "बढ़ा", "कम कर", "लाव", "लावा", "कमी कर", "वाढव",
     "डिग्री", "percent", "%",
 )
-_QUERY_HINTS = ("list", "show", "status", "which", "offline", "check", "कितने", "कोणते", "तपास", "माहिती")
+_QUERY_HINTS = ("list", "show", "status", "which", "offline", "check", "कितने", "किती", "कोणते", "तपास", "माहिती", "तापमान", "temperature", "humidity", "preferred", "preference")
 
 
 def select_tools_for_turn(utterance: str, *, compact: bool = False) -> list[dict[str, Any]]:
@@ -412,8 +413,8 @@ def select_tools_for_turn(utterance: str, *, compact: bool = False) -> list[dict
         for k in (
             "remember", "forget", "prefer", "usual", "memory", "yaad", "याद", "लक्षात",
             "my name", "i like", "i live", "favorite", "favourite", "always ", "preference",
-            "what is my", "who am i", "save ", "note that", "मेरा नाम", "मुझे पसंद",
-            "माझं नाव", "मला आवडतं",
+            "what is my", "who am i", "save ", "note that", "update my", "change my",
+            "मेरा नाम", "मुझे पसंद", "माझं नाव", "मला आवडतं", "बदल",
         )
     ) and not ("याद दिला" in low or "remind" in low):
         selected.update({"save_memory", "get_memories", "update_memory", "delete_memory"})

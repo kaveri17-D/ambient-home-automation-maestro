@@ -822,13 +822,30 @@ async def execute_tool_call(
         )
 
     if tool_call.name == "update_memory":
-        row = update_memory_by_id(
-            db,
-            user_id=user_id,
-            memory_id=args.memory_id,
-            content=args.content,
-            category=args.category,
-        )
+        if args.memory_id is not None:
+            row = update_memory_by_id(
+                db,
+                user_id=user_id,
+                memory_id=args.memory_id,
+                content=args.content,
+                category=args.category,
+            )
+        elif args.memory_key:
+            row, _ = save_or_update_memory(
+                db,
+                user_id=user_id,
+                category=args.category or "preference",
+                memory_key=args.memory_key,
+                content=args.content,
+                metadata_json={},
+            )
+        else:
+            return ToolExecutionResult(
+                tool_call_id=tool_call.id,
+                name=tool_call.name,
+                status="error",
+                error="Either memory_id or memory_key is required.",
+            )
         if row is None:
             return ToolExecutionResult(tool_call_id=tool_call.id, name=tool_call.name, status="error", error="Memory not found.")
         return ToolExecutionResult(

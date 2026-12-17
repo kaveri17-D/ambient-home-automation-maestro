@@ -71,7 +71,8 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
   const [prefs, setPrefs] = useState<VoicePreference | null>(null);
   const [languages, setLanguages] = useState<VoiceLanguageEntry[]>([]);
   const [providerStatus, setProviderStatus] = useState<AIProviderStatusReport | null>(null);
-  const [wsOpen, setWsOpen] = useState(false);
+  const [wsState, setWsState] = useState<"connecting" | "ready" | "reconnecting" | "fallback_http">("connecting");
+  const wsOpen = wsState === "ready";
   const [sessionUuid, setSessionUuid] = useState<string | null>(null);
   const [capturePhase, setCapturePhase] = useState<VoiceCapturePhase>("idle");
   const [sending, setSending] = useState(false);
@@ -84,7 +85,11 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
   const recording = capturePhase === "speech_api" || capturePhase === "media_recorder";
 
   const wsRef = useRef<WebSocket | null>(null);
+  const wsStateRef = useRef<"connecting" | "ready" | "reconnecting" | "fallback_http">("connecting");
+  const wsReadyResolversRef = useRef<Array<(ready: boolean) => void>>([]);
   const sendingViaWsRef = useRef<boolean>(false);
+  const inflightTextRef = useRef<{ text: string; clientTurnId: string } | null>(null);
+  const sendHttpFallbackRef = useRef<((text: string) => Promise<void>) | null>(null);
   const captureRef = useRef<VoiceCaptureHandle | null>(null);
   const activeAudioRef = useRef<HTMLAudioElement | null>(null);
   const onActionRef = useRef(onActionExecuted);
@@ -183,26 +188,60 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
 
     let cancelled = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let pingTimer: ReturnType<typeof setInterval> | null = null;
+    let reconnectAttempt = 0;
+
+    const updateWsState = (next: "connecting" | "ready" | "reconnecting" | "fallback_http") => {
+      wsStateRef.current = next;
+      setWsState(next);
+      if (next === "ready") {
+        const resolvers = wsReadyResolversRef.current.splice(0);
+        resolvers.forEach((resolve) => resolve(true));
+      } else if (next === "fallback_http" || next === "reconnecting") {
+        const resolvers = wsReadyResolversRef.current.splice(0);
+        resolvers.forEach((resolve) => resolve(false));
+      }
+    };
 
     function connect() {
       if (cancelled || !getStoredToken()) return;
+      if (wsRef.current && (wsRef.current.readyState === WebSocket.OPEN || wsRef.current.readyState === WebSocket.CONNECTING)) {
+        return;
+      }
+      updateWsState(reconnectAttempt > 0 ? "reconnecting" : "connecting");
       const ws = new WebSocket(getVoiceWsUrl(), ["ziva.bearer", token ?? ""]);
       wsRef.current = ws;
 
       ws.onopen = () => {
-        if (!cancelled) setWsOpen(true);
+        if (!cancelled) {
+          reconnectAttempt = 0;
+          if (pingTimer) clearInterval(pingTimer);
+          pingTimer = setInterval(() => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: "ping" }));
+            }
+          }, 25000);
+        }
       };
       ws.onclose = (ev) => {
+        if (pingTimer) {
+          clearInterval(pingTimer);
+          pingTimer = null;
+        }
         if (!cancelled) {
-          setWsOpen(false);
-          if (sendingViaWsRef.current) {
+          if (sendingViaWsRef.current && inflightTextRef.current) {
+            const pending = inflightTextRef.current;
             sendingViaWsRef.current = false;
-            setSending(false);
-            setPendingQueryText(null);
-            setErr("Voice WebSocket disconnected mid-turn. Click Retry to resend over HTTP.");
+            inflightTextRef.current = null;
+            updateWsState("fallback_http");
+            void sendHttpFallbackRef.current?.(pending.text);
+          } else {
+            updateWsState("reconnecting");
           }
           if (ev.code !== 1008 && getStoredToken()) {
-            reconnectTimer = setTimeout(connect, 3000);
+            const delayMs = Math.min(15000, 1000 * 2 ** reconnectAttempt);
+            reconnectAttempt += 1;
+            reconnectTimer = setTimeout(connect, delayMs);
           }
         }
       };
@@ -213,6 +252,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
         try {
           const msg = JSON.parse(evt.data) as { type: string; data: unknown };
           if (msg.type === "voice_session_ready") {
+            updateWsState("ready");
             const payload = msg.data as { session_uuid?: string; reset?: boolean };
             if (payload?.session_uuid) {
               setSessionUuid((prev) =>
@@ -221,6 +261,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
             }
           } else if (msg.type === "voice_reply") {
             sendingViaWsRef.current = false;
+            inflightTextRef.current = null;
             const reply = msg.data as VoiceChatResult;
             setSessionUuid(reply.session_uuid);
             setTurns((prev) => [...prev, reply]);
@@ -242,6 +283,7 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
             }
           } else if (msg.type === "voice_error") {
             sendingViaWsRef.current = false;
+            inflightTextRef.current = null;
             setErr(String((msg.data as { detail?: string })?.detail || "Voice error"));
             setPendingQueryText(null);
             setSending(false);
@@ -253,10 +295,23 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
     }
 
     connect();
+    const handleVisibilityOrOnline = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) {
+        if (!wsRef.current || wsRef.current.readyState === WebSocket.CLOSED) {
+          connect();
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityOrOnline);
+    window.addEventListener("online", handleVisibilityOrOnline);
     return () => {
       cancelled = true;
       sendingViaWsRef.current = false;
+      inflightTextRef.current = null;
+      if (pingTimer) clearInterval(pingTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      document.removeEventListener("visibilitychange", handleVisibilityOrOnline);
+      window.removeEventListener("online", handleVisibilityOrOnline);
       captureRef.current?.stop();
       wsRef.current?.close();
     };
@@ -303,33 +358,27 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
     }
   };
 
-  const sendUtterance = async (text: string) => {
-    const trimmed = text.trim();
-    if (!trimmed) {
-      setErr("No speech detected — check your mic permissions or type your command below.");
-      return;
+  const waitForWsReady = (timeoutMs = 1500): Promise<boolean> => {
+    if (wsStateRef.current === "ready" && wsRef.current?.readyState === WebSocket.OPEN) {
+      return Promise.resolve(true);
     }
-    setErr(null);
-    setLastFailedUtterance(trimmed);
-    setPendingQueryText(trimmed);
-    setSending(true);
-    setSampleInput("");
-
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      sendingViaWsRef.current = true;
-      wsRef.current.send(
-        JSON.stringify({
-          type: "chat_utterance",
-          session_uuid: sessionUuid,
-          text: trimmed,
-          language_hint: prefs?.preferred_language || "auto",
-          include_tts: true,
-        })
-      );
-      return;
+    if (wsStateRef.current !== "connecting") {
+      return Promise.resolve(false);
     }
-    sendingViaWsRef.current = false;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        wsReadyResolversRef.current = wsReadyResolversRef.current.filter((r) => r !== onResolve);
+        resolve(wsStateRef.current === "ready" && wsRef.current?.readyState === WebSocket.OPEN);
+      }, timeoutMs);
+      const onResolve = (ready: boolean) => {
+        clearTimeout(timer);
+        resolve(ready);
+      };
+      wsReadyResolversRef.current.push(onResolve);
+    });
+  };
 
+  const sendViaHttp = async (trimmed: string) => {
     try {
       const res = await api.aiChat({
         session_id: sessionUuid,
@@ -380,6 +429,46 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
       setPendingQueryText(null);
       setSending(false);
     }
+  };
+  useEffect(() => {
+    sendHttpFallbackRef.current = sendViaHttp;
+  });
+
+  const sendUtterance = async (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      setErr("No speech detected — check your mic permissions or type your command below.");
+      return;
+    }
+    setErr(null);
+    setLastFailedUtterance(trimmed);
+    setPendingQueryText(trimmed);
+    setSending(true);
+    setSampleInput("");
+
+    const clientTurnId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const wsReady = await waitForWsReady(1500);
+    if (wsReady && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      sendingViaWsRef.current = true;
+      inflightTextRef.current = { text: trimmed, clientTurnId };
+      wsRef.current.send(
+        JSON.stringify({
+          type: "chat_utterance",
+          client_turn_id: clientTurnId,
+          session_uuid: sessionUuid,
+          text: trimmed,
+          language_hint: prefs?.preferred_language || "auto",
+          include_tts: true,
+        })
+      );
+      return;
+    }
+    sendingViaWsRef.current = false;
+    inflightTextRef.current = null;
+    if (wsStateRef.current !== "ready") {
+      setWsState("fallback_http");
+    }
+    await sendViaHttp(trimmed);
   };
 
   const startMicCapture = () => {
@@ -442,7 +531,13 @@ export function ZivaSpeechPanel({ onActionExecuted }: { onActionExecuted?: () =>
 
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={wsOpen ? "success" : "secondary"}>
-            {wsOpen ? "Voice WS Connected" : "Voice WS Offline"}
+            {wsState === "ready"
+              ? "Voice WS Connected"
+              : wsState === "connecting"
+                ? "Voice WS Connecting"
+                : wsState === "reconnecting"
+                  ? "Voice WS Reconnecting"
+                  : "HTTP Fallback Active"}
           </Badge>
           {providerStatus && (
             <>
