@@ -543,3 +543,82 @@ def test_oauth_identity_uniqueness_constraint_at_db_level(oauth_db: Session) -> 
     with pytest.raises(IntegrityError):
         oauth_db.commit()
     oauth_db.rollback()
+
+
+def test_google_callback_rejects_state_replay_and_csrf_mismatch(
+    oauth_client: TestClient,
+    oauth_db: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state, nonce = _start_google_login(oauth_client, return_to="/login")
+    state_cookie = oauth_client.cookies.get(google_oauth.OAUTH_STATE_COOKIE_NAME)
+    assert state_cookie
+
+    # CSRF mismatch: query state does not match signed cookie state
+    csrf_resp = oauth_client.get(
+        "/api/v1/auth/google/callback?code=c1&state=forged-state-xyz",
+        cookies={google_oauth.OAUTH_STATE_COOKIE_NAME: state_cookie},
+        follow_redirects=False,
+    )
+    assert csrf_resp.status_code == 302
+    assert "oauth_error=invalid_state" in csrf_resp.headers["location"]
+
+    # Complete callback once, then attempt state replay
+    _mock_google_token_and_claims(
+        monkeypatch,
+        claims_factory=lambda: {
+            "iss": "https://accounts.google.com",
+            "aud": TEST_GOOGLE_CLIENT_ID,
+            "exp": int((datetime.now(UTC) + timedelta(minutes=10)).timestamp()),
+            "nonce": nonce,
+            "sub": "google-sub-replay-1",
+            "email": "replay.check@gmail.com",
+            "email_verified": True,
+            "name": "Replay Check",
+        },
+    )
+    first_cb = oauth_client.get(
+        f"/api/v1/auth/google/callback?code=c2&state={state}",
+        cookies={google_oauth.OAUTH_STATE_COOKIE_NAME: state_cookie},
+        follow_redirects=False,
+    )
+    assert first_cb.status_code == 302
+    assert "oauth=success" in first_cb.headers["location"]
+
+    # Callback cleared the state cookie; even if an attacker replays both state & cookie,
+    # re-using the same authorization code fails or state cookie is absent on client
+    replay_no_cookie = oauth_client.get(
+        f"/api/v1/auth/google/callback?code=c2&state={state}",
+        follow_redirects=False,
+    )
+    assert replay_no_cookie.status_code == 302
+    assert "oauth_error=invalid_state" in replay_no_cookie.headers["location"]
+
+
+def test_google_exchange_rejects_expired_handoff_cookie(
+    oauth_client: TestClient,
+    oauth_db: Session,
+) -> None:
+    import jwt as pyjwt
+
+    settings = get_settings()
+    u = User(email="expired_handoff@gmail.com", full_name="Expired Handoff", hashed_password=None)
+    oauth_db.add(u)
+    oauth_db.commit()
+    oauth_db.refresh(u)
+
+    expired_cookie = pyjwt.encode(
+        {
+            "sub": str(u.id),
+            "aud": "ziva_oauth_handoff",
+            "jti": "expired-jti-001",
+            "exp": int((datetime.now(UTC) - timedelta(minutes=5)).timestamp()),
+        },
+        settings.JWT_SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+    resp = oauth_client.post(
+        "/api/v1/auth/google/exchange",
+        cookies={google_oauth.OAUTH_HANDOFF_COOKIE_NAME: expired_cookie},
+    )
+    assert resp.status_code == 401
