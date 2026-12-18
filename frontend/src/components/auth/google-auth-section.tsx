@@ -19,7 +19,7 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   provider_unavailable: "Google authentication servers could not be reached. Please try again shortly.",
   provider_error: "Google returned an authentication error. Please try again.",
   google_not_configured:
-    "Google sign-in is not configured on this server yet. Use email & password or set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.",
+    "Google sign-in is currently unavailable. Please sign in with your email and password.",
 };
 
 function GoogleLogoIcon() {
