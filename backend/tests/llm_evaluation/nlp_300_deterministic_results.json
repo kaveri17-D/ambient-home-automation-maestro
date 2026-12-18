@@ -1,0 +1,45 @@
+{
+  "total_cases": 300,
+  "passed": 300,
+  "intent_and_execution_accuracy": 1.0,
+  "language_id_accuracy": 0.9933,
+  "entity_extraction_accuracy": 1.0,
+  "clarification_accuracy": 1.0,
+  "false_execution_count": 0,
+  "avg_latency_ms": 0.24,
+  "by_group": {
+    "ambiguous_25": {
+      "passed": 25,
+      "total": 25
+    },
+    "contextual_30": {
+      "passed": 30,
+      "total": 30
+    },
+    "english_50": {
+      "passed": 50,
+      "total": 50
+    },
+    "hindi_50": {
+      "passed": 50,
+      "total": 50
+    },
+    "hinglish_50": {
+      "passed": 50,
+      "total": 50
+    },
+    "marathi_50": {
+      "passed": 50,
+      "total": 50
+    },
+    "scheduling_20": {
+      "passed": 20,
+      "total": 20
+    },
+    "unsupported_25": {
+      "passed": 25,
+      "total": 25
+    }
+  },
+  "failures": []
+}

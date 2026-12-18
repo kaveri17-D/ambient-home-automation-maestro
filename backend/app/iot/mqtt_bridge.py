@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
@@ -27,6 +29,7 @@ class MQTTBridge:
         self._client: mqtt.Client | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._connected: bool = False
+        self._seen_msgs: dict[str, float] = {}
 
     @property
     def is_connected(self) -> bool:
@@ -45,6 +48,10 @@ class MQTTBridge:
         )
         if settings.MQTT_USERNAME:
             client.username_pw_set(settings.MQTT_USERNAME, settings.MQTT_PASSWORD or None)
+        if settings.MQTT_BROKER_PORT == 8883 or getattr(settings, "MQTT_USE_TLS", False):
+            client.tls_set()
+        client.reconnect_delay_set(min_delay=1, max_delay=60)
+        client.will_set(f"{settings.MQTT_TOPIC_PREFIX}/backend/status", "offline", qos=1, retain=True)
 
         client.on_connect = self._on_connect
         client.on_disconnect = self._on_disconnect
@@ -78,9 +85,10 @@ class MQTTBridge:
         prefix = settings.MQTT_TOPIC_PREFIX
         if reason_code == 0:
             self._connected = True
-            client.subscribe(f"{prefix}/sensors/+/telemetry")
-            client.subscribe(f"{prefix}/devices/+/state")
-            client.subscribe(f"{prefix}/devices/+/status")
+            client.subscribe(f"{prefix}/sensors/+/telemetry", qos=1)
+            client.subscribe(f"{prefix}/devices/+/state", qos=1)
+            client.subscribe(f"{prefix}/devices/+/status", qos=1)
+            client.publish(f"{prefix}/backend/status", "online", qos=1, retain=True)
             logger.info("MQTT connected and subscribed to %s/#", prefix)
         else:
             self._connected = False
@@ -105,6 +113,14 @@ class MQTTBridge:
             logger.debug("Failed to schedule MQTT message %s: %s", msg.topic, exc)
 
     async def _handle_message(self, topic: str, payload_str: str) -> None:
+        now = time.monotonic()
+        dedup_key = f"{topic}:{payload_str}"
+        for k in [k for k, ts in self._seen_msgs.items() if now - ts > 2.0]:
+            self._seen_msgs.pop(k, None)
+        if dedup_key in self._seen_msgs:
+            return
+        self._seen_msgs[dedup_key] = now
+
         parts = topic.split("/")
         if len(parts) < 4:
             return
@@ -165,20 +181,22 @@ class MQTTBridge:
                     device.last_seen_at = datetime.now(UTC)
                     db.commit()
 
-    async def publish_device_command(self, device: Device) -> None:
+    async def publish_device_command(self, device: Device) -> bool:
         if self._client is None or not self._connected:
-            return
+            return False
         settings = get_settings()
         topic = device.mqtt_topic or f"{settings.MQTT_TOPIC_PREFIX}/devices/{device.hardware_id}/command"
         payload = json.dumps(
             {
+                "command_id": uuid.uuid4().hex[:12],
                 "hardware_id": device.hardware_id,
                 "is_on": device.is_on,
                 "state_payload": device.state_payload or {},
                 "timestamp": datetime.now(UTC).isoformat(),
             }
         )
-        self._client.publish(topic, payload, qos=1)
+        info = self._client.publish(topic, payload, qos=1)
+        return bool(info.rc == mqtt.MQTT_ERR_SUCCESS)
 
 
 mqtt_bridge = MQTTBridge()

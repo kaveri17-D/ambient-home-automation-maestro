@@ -387,7 +387,7 @@ async def route_smart_home_tools(
 
     # Guard against immediate mutation for delayed schedules or reminders
     is_future_or_reminder = bool(
-        re.search(r"\b(?:after\s+\d+\s*(?:min|minute|minutes|hr|hour|hours)|in\s+\d+\s*(?:min|minute|minutes|hr|hour|hours)|aadhe\s+ghante|ghante\s+baad|baad|remind\s+me|at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm))\b", lower)
+        re.search(r"\b(?:after\s+\d+\s*(?:min|minute|minutes|hr|hour|hours)|in\s+\d+\s*(?:min|minute|minutes|hr|hour|hours)|aadhe\s+ghante|ghante\s+baad|baad|baje|remind\s+me|at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm))\b", lower)
         or any(k in raw_lower for k in ("याद दिला", "आठवण", "नंतर", "बजे", "मिनट बाद", "घंटे बाद"))
     )
     if is_future_or_reminder:
@@ -718,6 +718,21 @@ async def route_smart_home_tools(
                     "resolved_device_id": dev.id,
                     "resolved_device_name": dev.name,
                 },
+            )
+
+        if matched_room is not None:
+            dtype_label = ", ".join(sorted(matched_types))
+            return ToolRouteOutcome(
+                handled=True,
+                intent="device_not_found",
+                proposed_actions=[],
+                reply_override=_localized_msg(
+                    response_language,
+                    en=f"No online {dtype_label} device is configured in {matched_room.name}.",
+                    hi=f"{matched_room.name} में कोई ऑनलाइन {dtype_label} डिवाइस उपलब्ध नहीं है।",
+                    mr=f"{matched_room.name} मध्ये कोणतेही ऑनलाइन {dtype_label} उपकरण उपलब्ध नाही.",
+                ),
+                resolved_context={**resolved_context, "device_not_found": True, "room_id": matched_room.id},
             )
 
     return ToolRouteOutcome(handled=False, intent="unhandled", resolved_context=resolved_context)

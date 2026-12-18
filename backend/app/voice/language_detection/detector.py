@@ -211,7 +211,7 @@ NORMALIZATION_MAP: list[tuple[str, str]] = [
     (rf"{_BOUND_L}(?:मूवी\s+नाइट){_BOUND_R}", "movie night"),
     (rf"{_BOUND_L}(?:गुड\s+नाइट|स्लीप){_BOUND_R}", "night"),
     (rf"{_BOUND_L}(?:सीन|मोड){_BOUND_R}", "mode"),
-    (rf"{_BOUND_L}(?:तेज़|वेगवान){_BOUND_R}", "high"),
+    (rf"{_BOUND_L}(?:तेज़|तेज|वेगवान){_BOUND_R}", "high"),
     (rf"{_BOUND_L}(?:मध्यम){_BOUND_R}", "medium"),
     (rf"{_BOUND_L}(?:धीमा|हळू){_BOUND_R}", "low"),
     (rf"{_BOUND_L}(?:chalu\s+kar(?:o|do|de)?|on\s+kar(?:\s+(?:do|de))?|चालू\s+कर(?:\s+(?:दो|दे))?|चालू\s+करो|चालू\s+करा|चालू\s+का|चालु\s+का|चालुक|चालुकर|ता\s+लुकर|लावा|लाव){_BOUND_R}", "turn on"),
