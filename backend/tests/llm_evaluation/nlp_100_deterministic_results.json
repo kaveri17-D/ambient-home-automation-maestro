@@ -1,0 +1,63 @@
+{
+  "total_cases": 100,
+  "passed": 98,
+  "intent_and_execution_accuracy": 0.98,
+  "language_id_accuracy": 1.0,
+  "entity_extraction_accuracy": 0.963,
+  "clarification_accuracy": 0.6667,
+  "false_execution_count": 0,
+  "avg_latency_ms": 0.37,
+  "by_group": {
+    "contextual_10": {
+      "passed": 10,
+      "total": 10
+    },
+    "english_20": {
+      "passed": 20,
+      "total": 20
+    },
+    "hindi_20": {
+      "passed": 20,
+      "total": 20
+    },
+    "hinglish_20": {
+      "passed": 18,
+      "total": 20
+    },
+    "invalid_10": {
+      "passed": 10,
+      "total": 10
+    },
+    "marathi_20": {
+      "passed": 20,
+      "total": 20
+    }
+  },
+  "failures": [
+    {
+      "id": "HG-14",
+      "group": "hinglish_20",
+      "prompt": "Kitchen ke lights on kar.",
+      "norm": "Kitchen ke lights turn on.",
+      "detected_lang": "hi-en",
+      "expected_intents": [
+        "batch_control",
+        "device_control"
+      ],
+      "got_intent": "device_control",
+      "actions_count": 0
+    },
+    {
+      "id": "HG-20",
+      "group": "hinglish_20",
+      "prompt": "Hall ka fan speed high kar.",
+      "norm": "living room ka fan speed high kar.",
+      "detected_lang": "mr-en",
+      "expected_intents": [
+        "device_control"
+      ],
+      "got_intent": "status_query",
+      "actions_count": 0
+    }
+  ]
+}

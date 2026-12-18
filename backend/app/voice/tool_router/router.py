@@ -69,8 +69,18 @@ def _extract_parameters(lower: str, raw_lower: str) -> tuple[dict[str, Any], boo
 
     if any(w in lower for w in ("turn off", "switch off", "disable", "shut off")):
         target_on = False
+        if "curtain" in lower or "blind" in lower:
+            payload["position"] = 0
     elif any(w in lower for w in ("turn on", "switch on", "enable", "activate")):
         target_on = True
+        if "curtain" in lower or "blind" in lower:
+            payload["position"] = 100
+    elif "close" in lower and ("curtain" in lower or "blind" in lower):
+        target_on = False
+        payload["position"] = 0
+    elif "open" in lower and ("curtain" in lower or "blind" in lower):
+        target_on = True
+        payload["position"] = 100
     elif "unlock" in lower:
         target_on = False
     elif "lock" in lower and "status" not in lower and "?" not in raw_lower:
@@ -359,11 +369,55 @@ async def route_smart_home_tools(
     # 5. Read-Only Device & Sensor Telemetry Status Queries
     # ------------------------------------------------------------------
     matched_room = _match_room(lower, tokens, rooms)
+    matched_rooms_scope: list[Room] | None = None
+    if matched_room is None:
+        if "downstairs" in tokens:
+            matched_rooms_scope = [
+                r for r in rooms if any(f in (r.floor or "").lower() for f in ("ground", "0", "downstairs"))
+            ]
+        elif "upstairs" in tokens:
+            matched_rooms_scope = [
+                r for r in rooms if any(f in (r.floor or "").lower() for f in ("first", "second", "1", "2", "upstairs", "upper"))
+            ]
     matched_types = {
         dtype
         for dtype, kws in DEVICE_TYPE_KEYWORDS.items()
         if any(re.search(rf"\b{re.escape(kw)}\b", lower) for kw in kws)
     }
+
+    # Guard against immediate mutation for delayed schedules or reminders
+    is_future_or_reminder = bool(
+        re.search(r"\b(?:after\s+\d+\s*(?:min|minute|minutes|hr|hour|hours)|in\s+\d+\s*(?:min|minute|minutes|hr|hour|hours)|aadhe\s+ghante|ghante\s+baad|baad|remind\s+me|at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm))\b", lower)
+        or any(k in raw_lower for k in ("याद दिला", "आठवण", "नंतर", "बजे", "मिनट बाद", "घंटे बाद"))
+    )
+    if is_future_or_reminder:
+        return ToolRouteOutcome(
+            handled=True,
+            intent="schedule_or_reminder",
+            reply_override=_localized_msg(
+                response_language,
+                en="Scheduled/reminder intent recognized. Use Ziva's scheduler or reminder endpoint to persist timed execution without changing devices right now.",
+                hi="शेड्यूल/रिमाइंडर अनुरोध पहचाना गया है — अभी तुरंत डिवाइस नहीं बदला गया है।",
+                mr="वेळापत्रक/आठवण विनंती ओळखली आहे — आत्ताच डिव्हाइस बदलले नाही.",
+            ),
+            resolved_context={**resolved_context, "deferred_schedule": True},
+        )
+
+    # Unsupported device type guard (e.g. TV / fridge when none is paired)
+    if not matched_types and any(re.search(rf"\b{w}\b", lower) for w in ("tv", "television", "fridge", "refrigerator", "washing machine")):
+        has_named = any(d.name.lower() in lower for d in devices)
+        if not has_named:
+            return ToolRouteOutcome(
+                handled=True,
+                intent="unsupported_device",
+                reply_override=_localized_msg(
+                    response_language,
+                    en="That device type is not paired or supported in your Ziva home yet.",
+                    hi="यह डिवाइस प्रकार अभी आपके ज़ीवा होम में पेयर या समर्थित नहीं है।",
+                    mr="हा डिव्हाइस प्रकार सध्या तुमच्या झिवा होममध्ये जोडलेला नाही.",
+                ),
+                resolved_context={**resolved_context, "unsupported_device": True},
+            )
 
     if _is_question(lower, raw_utterance, tokens) and not any(
         w in lower for w in ("weather", "rain", "outside")
@@ -512,14 +566,19 @@ async def route_smart_home_tools(
             resolved_context={**resolved_context, "batch": True, "count": len(actions)},
         )
 
-    # 6b. Category Batch ("turn off all lights", "सगळे दिवे बंद कर", "all lights in living room")
+    # 6b. Category Batch ("turn off all lights", "सगळे दिवे बंद कर", "all lights in living room", "every light downstairs")
     if is_batch and matched_types and (target_on is not None or state_payload):
+        scoped_room_ids = (
+            {matched_room.id}
+            if matched_room is not None
+            else ({r.id for r in matched_rooms_scope} if matched_rooms_scope is not None else None)
+        )
         batch_devs = [
             d
             for d in devices
             if d.is_online
             and d.device_type in matched_types
-            and (matched_room is None or d.room_id == matched_room.id)
+            and (scoped_room_ids is None or d.room_id in scoped_room_ids)
         ]
         if batch_devs:
             next_on = True if target_on is None else target_on
@@ -563,6 +622,29 @@ async def route_smart_home_tools(
             )
 
     # 6c. Single-Target Parameterized / Ambiguity Check
+    has_pronoun_ref = bool(tokens & {"it", "that", "isko", "use"})
+    if has_pronoun_ref and context_state.get("last_device_id") and (target_on is not None or state_payload):
+        ref_dev = next((d for d in devices if d.id == int(context_state["last_device_id"]) and d.is_online), None)
+        if ref_dev is not None:
+            next_on = True if target_on is None else target_on
+            return ToolRouteOutcome(
+                handled=True,
+                intent="device_control",
+                proposed_actions=[
+                    {
+                        "device_id": ref_dev.id,
+                        "is_on": next_on,
+                        "state_payload": dict(state_payload),
+                    }
+                ],
+                resolved_context={
+                    **resolved_context,
+                    "coreference_type": "pronoun_last_device",
+                    "resolved_device_id": ref_dev.id,
+                    "resolved_device_name": ref_dev.name,
+                },
+            )
+
     if matched_types and (target_on is not None or state_payload):
         # Skip ambiguity check if pronoun or room carry-over already resolved context
         scoped_room_id = (
